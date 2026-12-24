@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coop Strike</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><ellipse cx='16' cy='17' rx='11' ry='14' fill='%23fff3dc'/><circle cx='16' cy='20' r='6' fill='%23ffa50e'/></svg>">
+<style>
+  :root { --cream: #f8e9c8; --red: #b3261e; --yolk: #ffb21a; --rot: #a9e23c; --ink: #26140e; color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; }
+  body { overflow: hidden; background: #1b1010; color: var(--cream); font: 600 16px/1.4 "Trebuchet MS", "Segoe UI", sans-serif; user-select: none; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  h1, h2, h3, .big { font-family: "Bowlby One", Impact, sans-serif; font-weight: 400; line-height: 1; }
+  [hidden] { display: none !important; }
+  #hud, #hurt, #vignette { position: fixed; inset: 0; pointer-events: none; }
+  #hud { text-shadow: 0 2px 5px #0009; font-variant-numeric: tabular-nums; }
+  #vignette { background: radial-gradient(ellipse at center, #0000 52%, #1a060899 115%); }
+  #hurt { opacity: 0; background: radial-gradient(ellipse at center, #0000 35%, #b00c0cd9 110%); }
+  .num { position: fixed; left: 0; top: 0; pointer-events: none; opacity: 0; font-family: "Bowlby One", Impact, sans-serif; text-shadow: 0 2px 0 #0008; }
+
+  #cross { position: absolute; left: 50%; top: 50%; --gap: 6px; }
+  #cross i { position: absolute; background: #fffdf4; box-shadow: 0 0 2px #000; }
+  #cross i:nth-child(1), #cross i:nth-child(2) { width: 2px; height: 9px; left: -1px; }
+  #cross i:nth-child(3), #cross i:nth-child(4) { width: 9px; height: 2px; top: -1px; }
+  #cross i:nth-child(1) { bottom: var(--gap); } #cross i:nth-child(2) { top: var(--gap); }
+  #cross i:nth-child(3) { right: var(--gap); } #cross i:nth-child(4) { left: var(--gap); }
+  #marker { position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px; opacity: 0; }
+  #marker path { stroke: currentColor; stroke-width: 3; }
+  #from { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; }
+  #from::before { content: ""; position: absolute; left: -46px; top: -170px; width: 92px; height: 30px; border-top: 7px solid #ff3b28; border-radius: 50%; filter: drop-shadow(0 0 6px #f00); }
+
+  #wave { position: absolute; top: 22px; left: 0; right: 0; text-align: center; }
+  #wave .big { font-size: 26px; }
+  #boss { width: min(520px, 60vw); margin: 12px auto 0; }
+  .bar { height: 16px; background: #1a0d0acc; border: 2px solid var(--cream); border-radius: 9px; overflow: hidden; }
+  .bar b { display: block; height: 100%; width: 100%; background: var(--red); transform-origin: left; transition: transform .15s; }
+  #life { position: absolute; left: 32px; bottom: 28px; width: 270px; }
+  #life .big { font-size: 44px; } #life small { font-size: 16px; opacity: .8; }
+  #ammo { position: absolute; right: 32px; bottom: 24px; text-align: right; }
+  #ammo .big { font-size: 60px; } #ammo small { font-size: 22px; opacity: .8; }
+  #perks { position: absolute; left: 32px; bottom: 122px; display: flex; flex-wrap: wrap; gap: 6px; width: 250px; }
+  #perks span { background: #1a0d0ab8; border-radius: 9px; padding: 3px 8px; font-size: 17px; }
+  #perks b { font-size: 14px; color: var(--yolk); }
+  #banner { position: absolute; top: 25%; left: 0; right: 0; text-align: center; font-size: clamp(40px, 7vw, 92px); opacity: 0; color: var(--yolk); text-shadow: 0 5px 0 #5c120d, 0 10px 24px #000a; }
+
+  .screen { position: fixed; inset: 0; display: flex; flex-direction: column; padding: clamp(20px, 5vh, 60px) clamp(20px, 6vw, 90px); overflow: auto; }
+  #menu { justify-content: flex-end; align-items: flex-start; background: linear-gradient(75deg, #1a0808e0 0%, #1a080866 38%, #0000 62%); }
+  #menu h1 { font-size: clamp(60px, 11vw, 158px); line-height: .84; color: var(--cream); text-shadow: 0 7px 0 var(--red), 0 18px 40px #000b; }
+  #menu p { max-width: 430px; margin: 26px 0; font-size: 19px; }
+  #pause, #dead, #upgrade { justify-content: safe center; align-items: center; text-align: center; background: #1a0808b8; backdrop-filter: blur(5px); }
+  .screen h2 { font-size: clamp(34px, 5vw, 66px); color: var(--yolk); text-shadow: 0 4px 0 #5c120d; }
+  .screen p { margin: 14px 0 26px; font-size: 18px; }
+  dl { display: grid; grid-template-columns: auto auto; gap: 5px 16px; margin-top: 26px; font-size: 15px; }
+  dt { color: var(--yolk); } dd { margin: 0; }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; }
+  button:focus-visible { outline: 4px solid #fff; outline-offset: 4px; }
+  .go { font: 24px/1 "Bowlby One", Impact, sans-serif; background: var(--red); padding: 20px 38px 21px; border-radius: 12px; box-shadow: 0 7px 0 #651009, 0 14px 26px #0008; transition: transform .1s, box-shadow .1s; }
+  .go:hover { background: #c93329; } .go:active { transform: translateY(5px); box-shadow: 0 2px 0 #651009; }
+
+  /* Powerups are printed feed sacks: stitched top, block type, coloured band. */
+  #cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 26px; }
+  .sack { position: relative; width: 236px; min-height: 312px; padding: 40px 18px 20px; display: flex; flex-direction: column; align-items: center; color: var(--ink); background: repeating-linear-gradient(0deg, #0000 0 3px, #7a5a2412 3px 4px), repeating-linear-gradient(90deg, #0000 0 3px, #7a5a2412 3px 4px), #ecd9ac; border-radius: 10px 10px 22px 22px; box-shadow: 0 16px 30px #0009, inset 0 0 34px #8f6a2b59; transition: transform .16s cubic-bezier(.2, .8, .3, 1); }
+  .sack::before { content: ""; position: absolute; left: 0; right: 0; top: 16px; border-top: 4px dashed var(--red); }
+  .sack:hover, .sack:focus-visible { transform: translateY(-12px) rotate(-1deg); }
+  .sack .icon { font-size: 66px; line-height: 1.15; }
+  .sack h3 { font-size: 23px; color: var(--red); margin: 8px 0 10px; }
+  .sack div { flex: 1; font-size: 17px; line-height: 1.3; }
+  .sack footer { width: calc(100% + 36px); padding: 7px; background: var(--red); color: var(--cream); font-size: 15px; }
+  .sack kbd { position: absolute; left: 12px; top: 28px; font: 18px "Bowlby One", Impact, sans-serif; opacity: .55; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="vignette"></div>
+<div id="hurt"></div>
+<div id="hud" hidden>
+  <div id="cross"><i></i><i></i><i></i><i></i></div>
+  <svg id="marker" viewBox="0 0 30 30"><path d="M3 3l7 7M27 3l-7 7M3 27l7-7M27 27l-7-7"/></svg>
+  <div id="from"></div>
+  <div id="wave"><div class="big" id="waveNo"></div><div id="left"></div><div id="boss" hidden>Rooster King<div class="bar"><b id="bossBar"></b></div></div></div>
+  <div id="banner" class="big" role="status"></div>
+  <div id="perks"></div>
+  <div id="life"><span class="big" id="hp"></span> <small id="maxHp"></small><div class="bar"><b id="hpBar"></b></div></div>
+  <div id="ammo"><span class="big" id="mag"></span> <small id="magSize"></small></div>
+</div>
+<main id="menu" class="screen">
+  <h1>Coop<br>Strike</h1>
+  <p>The flock went bad. Hold the yard against waves of rotten chickens, and take one powerup after every wave you survive.</p>
+  <button class="go" id="start">Start fighting</button>
+  <dl><dt>WASD</dt><dd>Move</dd><dt>Mouse</dt><dd>Aim, hold left button to fire</dd><dt>Space</dt><dd>Jump</dd><dt>R</dt><dd>Reload</dd><dt>Esc</dt><dd>Pause</dd></dl>
+</main>
+<section id="pause" class="screen" hidden><h2>Paused</h2><p>The rotten ones are waiting.</p><button class="go" id="resume">Back to the yard</button></section>
+<section id="upgrade" class="screen" hidden><h2>Wave cleared</h2><p>Pick one powerup. It lasts the whole run and stacks.</p><div id="cards"></div></section>
+<section id="dead" class="screen" hidden><h2>You got plucked</h2><p id="result"></p><button class="go" id="again">Fight again</button></section>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

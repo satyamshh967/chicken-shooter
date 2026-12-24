@@ -1,0 +1,513 @@
+import * as THREE from 'three';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import '@fontsource/bowlby-one';
+import * as sim from './sim.js';
+import { makeChicken, makeBlaster, SKIN, FLASH } from './models.js';
+import { buildWorld } from './world.js';
+import { makeFx } from './fx.js';
+import { sfx, unlock } from './audio.js';
+
+const $ = (id) => document.getElementById(id);
+const clamp = THREE.MathUtils.clamp;
+const rand = (a, b) => a + Math.random() * (b - a);
+const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const MAX_ALIVE = 26, EGG_SPEED = 75, EYE = 1.45;
+
+const canvas = $('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, outputBufferType: THREE.HalfFloatType, powerPreference: 'high-performance' });
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.95;
+renderer.shadowMap.enabled = true;
+renderer.setEffects([new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.42, 0.45, 1.05)]);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 900);
+camera.rotation.order = 'YXZ';
+scene.add(camera);
+const world = buildWorld(scene, renderer);
+const fx = makeFx(scene);
+const grid = sim.blockedCells(world.boxes);
+const gun = makeBlaster();
+gun.root.visible = false;
+gun.root.scale.setScalar(0.8);
+camera.add(gun.root);
+
+// Title screen: our bird stands on a hay bale.
+const hero = makeChicken('hero');
+hero.root.position.set(4.5, 1.2, 5);
+hero.root.rotation.y = 0.5;
+scene.add(hero.root);
+
+const P = { r: 0.45, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
+const v = new THREE.Vector3(), dir = new THREE.Vector3(), eye = new THREE.Vector3();
+const keys = new Set();
+let mode = 'menu', stats, stacks, wave, kills, queue, spawnIn, clearIn, offers;
+let enemies = [], eggs = [], rots = [], field, fieldIn = 0;
+let ammo, reloading, cool, firing = false, heat = 0, kick = 0, shake = 0, jumps = 0, bob = 0, swayX = 0, swayY = 0, time = 0;
+
+// ---------- Modes ----------
+function setMode(next) {
+  mode = next;
+  for (const id of ['menu', 'pause', 'upgrade', 'dead']) $(id).hidden = id !== mode;
+  $('hud').hidden = mode === 'menu';
+  gun.root.visible = mode !== 'menu' && mode !== 'dead';
+  hero.root.visible = mode === 'menu';
+  if (mode !== 'play') { keys.clear(); firing = false; }
+}
+async function lock() {
+  try { await canvas.requestPointerLock(); } catch { setMode('pause'); } // browsers refuse for a second after Esc
+}
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement) { if (mode === 'pause') setMode('play'); } else if (mode === 'play') setMode('pause');
+});
+
+function startRun() {
+  unlock();
+  for (const e of enemies) scene.remove(e.root);
+  enemies = []; eggs = []; rots = [];
+  stats = sim.baseStats(); stacks = {}; wave = 0; kills = 0;
+  Object.assign(P, { x: 0, y: 0, z: 13, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, hp: stats.maxHp });
+  ammo = stats.mag; reloading = cool = 0;
+  drawPerks();
+  nextWave();
+}
+function nextWave() {
+  wave++;
+  queue = sim.waveEnemies(wave).map((type) => ({ type, order: type === 'boss' ? -1 : Math.random() })).sort((a, b) => a.order - b.order).map((q) => q.type);
+  spawnIn = 1.6; clearIn = null;
+  setMode('play');
+  lock();
+  banner(wave % 5 ? `Wave ${wave}` : 'Rooster King');
+  sfx.crow(wave % 5 ? 1 : 2.2);
+}
+function openUpgrades() {
+  offers = sim.offer(stacks);
+  $('cards').replaceChildren(...offers.map((p, i) => {
+    const b = document.createElement('button'), had = stacks[p.id] ?? 0;
+    b.className = 'sack';
+    b.innerHTML = `<kbd>${i + 1}</kbd><span class="icon" aria-hidden="true">${p.icon}</span><h3>${p.name}</h3><div>${p.text}</div><footer>${had ? `Stack ${had} to ${had + 1}` : 'New'}</footer>`;
+    b.onclick = () => choose(i);
+    return b;
+  }));
+  setMode('upgrade');
+  document.exitPointerLock();
+}
+function choose(i) {
+  const p = offers[i], before = stats.maxHp;
+  p.apply(stats);
+  stacks[p.id] = (stacks[p.id] ?? 0) + 1;
+  P.hp = Math.min(stats.maxHp, P.hp + stats.maxHp - before);
+  ammo = stats.mag; reloading = 0;
+  sfx.pick();
+  drawPerks();
+  nextWave();
+}
+function die() {
+  sfx.dead();
+  let best = wave;
+  try { best = Math.max(wave, +localStorage.coopBest || 0); localStorage.coopBest = best; } catch { /* storage blocked: the run still ends normally */ }
+  $('result').textContent = `You reached wave ${wave} and dropped ${kills} rotten chicken${kills === 1 ? '' : 's'}. Best wave: ${best}.`;
+  setMode('dead');
+  document.exitPointerLock();
+}
+
+// ---------- Input ----------
+$('start').onclick = $('again').onclick = startRun;
+$('resume').onclick = lock;
+addEventListener('keydown', (e) => {
+  if (mode === 'upgrade' && !e.repeat && offers[e.key - 1]) return choose(e.key - 1);
+  if (mode !== 'play') return;
+  if (e.code === 'Space') e.preventDefault();
+  if (e.repeat) return;
+  keys.add(e.code);
+  if (e.code === 'KeyR') reload();
+  if (e.code === 'Space' && jumps < stats.jumps) {
+    P.vy = 8.6; jumps++;
+    sfx.jump();
+    if (jumps > 1) fx.feathers.emit(P, 8, 0xfff6e6, { speed: 2.5, size: 0.09, life: 0.9, spread: 0.7 });
+  }
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('mousedown', (e) => { if (e.button === 0 && mode === 'play' && document.pointerLockElement) firing = true; });
+addEventListener('mouseup', (e) => { if (e.button === 0) firing = false; });
+addEventListener('mousemove', (e) => {
+  if (mode !== 'play' || !document.pointerLockElement) return;
+  P.yaw -= e.movementX * 0.0021;
+  P.pitch = clamp(P.pitch - e.movementY * 0.0021, -1.5, 1.5);
+  swayX = clamp(swayX + e.movementX * 0.0004, -0.05, 0.05);
+  swayY = clamp(swayY + e.movementY * 0.0004, -0.04, 0.04);
+});
+function resize() {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.setSize(innerWidth, innerHeight, false);
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------- Interface ----------
+const shown = {};
+function show(id, text) { if (shown[id] !== text) $(id).textContent = shown[id] = text; }
+function fill(id, k) { $(id).style.transform = `scaleX(${clamp(k, 0, 1)})`; }
+function banner(text) {
+  $('banner').textContent = text;
+  $('banner').animate([{ opacity: 0, transform: 'scale(1.35)' }, { opacity: 1, transform: 'none', offset: 0.12 }, { opacity: 1, offset: 0.75 }, { opacity: 0 }], 2300);
+}
+function drawPerks() {
+  $('perks').replaceChildren(...sim.POWERUPS.filter((p) => stacks[p.id]).map((p) => {
+    const s = document.createElement('span');
+    s.title = p.name;
+    s.innerHTML = `${p.icon} <b>${stacks[p.id]}</b>`;
+    return s;
+  }));
+}
+const numbers = Array.from({ length: 40 }, () => Object.assign(document.createElement('div'), { className: 'num' }));
+document.body.append(...numbers);
+function number(at, amount, kind) {
+  v.copy(at).project(camera);
+  if (!(Math.abs(v.z) <= 1)) return; // behind the camera, or level with it (not finite)
+  const el = numbers.shift(), x = (v.x / 2 + 0.5) * innerWidth + rand(-34, 34), y = (0.5 - v.y / 2) * innerHeight - 12;
+  numbers.push(el);
+  el.textContent = Math.round(amount);
+  el.style.color = ['#fff8e6', '#ffc62e', '#ff5a3c'][kind];
+  el.style.fontSize = [19, 26, 30][kind] + 'px';
+  el.animate([{ opacity: 1, transform: `translate(${x}px,${y}px) scale(1.5)` }, { opacity: 1, transform: `translate(${x}px,${y - 26}px)`, offset: 0.3 }, { opacity: 0, transform: `translate(${x}px,${y - 62}px)` }], 650);
+}
+function drawHud() {
+  show('hp', Math.ceil(P.hp)); show('maxHp', `/ ${stats.maxHp}`);
+  fill('hpBar', P.hp / stats.maxHp);
+  show('mag', reloading > 0 ? '...' : ammo); show('magSize', `/ ${stats.mag}`);
+  const alive = enemies.filter((e) => !e.dead);
+  show('waveNo', `Wave ${wave}`); show('left', `${queue.length + alive.length} left`);
+  const boss = alive.find((e) => e.type === 'boss');
+  $('boss').hidden = !boss;
+  if (boss) fill('bossBar', boss.hp / boss.maxHp);
+  $('cross').style.setProperty('--gap', `${5 + heat * 16 + Math.hypot(P.vx, P.vz) * 0.6}px`);
+}
+
+// ---------- Player ----------
+const forward = (out) => out.set(0, 0, -1).applyEuler(camera.rotation);
+// Where a sound comes from, left to right, relative to where we look.
+const pan = (o) => clamp(((o.x - P.x) * Math.cos(P.yaw) - (o.z - P.z) * Math.sin(P.yaw)) / 12, -0.9, 0.9);
+
+function reload() {
+  if (reloading > 0 || ammo === stats.mag) return;
+  reloading = stats.reload;
+  sfx.reload(stats.reload);
+}
+function fire() {
+  ammo--;
+  heat = Math.min(1, heat + 0.13);
+  kick = Math.min(1.6, kick + 0.55);
+  P.pitch = Math.min(1.5, P.pitch + 0.0045);
+  P.yaw += rand(-0.003, 0.003);
+  camera.updateMatrixWorld(true);
+  const muzzle = gun.root.localToWorld(gun.muzzle.clone());
+  const spread = 0.004 + heat * 0.022 + Math.hypot(P.vx, P.vz) * 0.0012 + (stats.eggs - 1) * 0.008;
+  for (let i = 0; i < stats.eggs; i++) {
+    const a = Math.random() * 6.3, r = Math.sqrt(Math.random()) * spread;
+    v.set(Math.cos(a) * r, Math.sin(a) * r, -1).normalize().applyEuler(camera.rotation);
+    eggs.push({ x: camera.position.x, y: camera.position.y, z: camera.position.z, dx: v.x, dy: v.y, dz: v.z, vx: v.x, vy: v.y, vz: v.z, lead: muzzle.clone().sub(camera.position).addScaledVector(v, -0.5), gone: 0, pierce: stats.pierce, hit: [] });
+  }
+  fx.glow.emit(muzzle, 3, 0xffa040, { speed: 1.2, size: 0.1, life: 0.09, spread: 0.02 });
+  fx.flash(muzzle, 9, 0xffb060);
+  sfx.shoot();
+}
+function hurtPlayer(amount, from) {
+  if (mode !== 'play') return;
+  P.hp = Math.max(0, P.hp - amount * sim.damageScale(wave));
+  shake = Math.min(1, shake + 0.5);
+  sfx.hurt();
+  $('hurt').animate([{ opacity: 1 }, { opacity: 0 }], 520);
+  const angle = Math.atan2(from.x - P.x, from.z - P.z) - P.yaw + Math.PI;
+  $('from').style.transform = `rotate(${-angle}rad)`;
+  $('from').animate([{ opacity: 1 }, { opacity: 0 }], 900);
+  if (P.hp <= 0) die();
+}
+function updatePlayer(dt) {
+  const f = keys.has('KeyW') - keys.has('KeyS'), s = keys.has('KeyD') - keys.has('KeyA'), l = Math.hypot(f, s) || 1;
+  const sin = Math.sin(P.yaw), cos = Math.cos(P.yaw), k = ease(P.grounded ? 13 : 4, dt);
+  P.vx += (((s * cos - f * sin) / l) * stats.speed - P.vx) * k;
+  P.vz += (((-s * sin - f * cos) / l) * stats.speed - P.vz) * k;
+  const falling = P.vy;
+  sim.moveBody(P, world.boxes, dt);
+  if (P.grounded) { if (falling < -7 && jumps) shake = Math.min(1, shake + 0.12); jumps = 0; } else jumps = Math.max(jumps, 1);
+
+  heat = Math.max(0, heat - dt * 1.7);
+  if (reloading > 0 && (reloading -= dt) <= 0) ammo = stats.mag;
+  cool -= dt;
+  while (firing && reloading <= 0 && cool <= 0) {
+    if (ammo <= 0) { sfx.empty(); reload(); break; }
+    fire();
+    cool += 1 / stats.fireRate;
+  }
+  cool = Math.max(cool, -dt);
+  if (ammo <= 0) reload();
+}
+function updateCamera(dt) {
+  const moving = P.grounded ? Math.hypot(P.vx, P.vz) : 0;
+  bob += dt * moving * 1.45;
+  shake = Math.max(0, shake - dt * 1.9);
+  kick *= Math.exp(-dt * 13);
+  swayX *= Math.exp(-dt * 9); swayY *= Math.exp(-dt * 9);
+  const j = calm ? 0 : shake * shake;
+  camera.position.set(P.x + rand(-j, j) * 0.12, P.y + EYE + (calm ? 0 : Math.sin(bob * 2) * 0.03 * Math.min(1, moving / 5)) + rand(-j, j) * 0.12, P.z + rand(-j, j) * 0.12);
+  camera.rotation.set(P.pitch, P.yaw, mode === 'dead' ? 0.6 : rand(-j, j) * 0.05);
+  const r = reloading > 0 ? Math.sin((1 - reloading / stats.reload) * Math.PI) : 0;
+  gun.root.position.set(0.19 - swayX + Math.sin(bob) * 0.008, -0.215 + swayY - Math.abs(Math.cos(bob)) * 0.01 - r * 0.13, -0.46 + kick * 0.045);
+  gun.root.rotation.set(kick * 0.075 - swayY + r * 0.55, 0.05 - swayX * 1.5, r * 0.5);
+  gun.left.position.y = -0.085 - r * 0.16;
+  const full = reloading > 0 ? 1 - reloading / stats.reload : ammo / stats.mag;
+  gun.eggs.forEach((m, i) => (m.visible = i < Math.ceil(full * gun.eggs.length)));
+}
+
+// ---------- Rotten chickens ----------
+function spawn(type) {
+  const spec = sim.ENEMIES[type], bird = makeChicken(type);
+  let x, z, tries = 0;
+  do { x = rand(-28, 28); z = rand(-28, 28); }
+  while (++tries < 200 && (Math.hypot(x - P.x, z - P.z) < 14 || sim.distanceAt(field, x, z) === 65535 || grid[Math.floor(z + 30) * 60 + Math.floor(x + 30)]));
+  bird.root.scale.setScalar(spec.scale);
+  scene.add(bird.root);
+  const hp = spec.hp * sim.hpScale(wave);
+  enemies.push({ ...bird, ...spec, type, x, y: 0, z, vx: 0, vy: 0, vz: 0, r: Math.min(0.45 * spec.scale, 0.8), hp, maxHp: hp, speed: spec.speed * rand(0.9, 1.1), rise: 1, wait: rand(0.2, 1), windup: 0, step: rand(0, 6), flash: 0, dead: 0, yaw: Math.atan2(P.x - x, P.z - z), talk: rand(1, 8) });
+  bird.root.position.set(x, -9, z);
+}
+const headOf = (e, out) => e.head.localToWorld(out.set(0, e.headY, 0.14));
+
+function hurtEnemy(e, amount, kind, at) {
+  e.hp -= amount;
+  e.flash = 0.07;
+  number(at, amount, kind);
+  if (e.hp > 0) return;
+  kills++;
+  e.dead = 0.001;
+  e.spin = rand(-1, 1) > 0 ? 1 : -1;
+  P.hp = Math.min(stats.maxHp, P.hp + stats.lifesteal);
+  v.set(e.x, e.y + 0.9 * e.scale, e.z);
+  fx.feathers.emit(v, e.type === 'boss' ? 160 : 26, 0x7d8560, { speed: 5 * Math.sqrt(e.scale), up: 2, size: 0.13 * Math.sqrt(e.scale), life: 1.7, spread: 0.6 * e.scale });
+  fx.goo.emit(v, e.type === 'boss' ? 90 : 16, 0x7ea82a, { speed: 5, up: 3, size: 0.07 * e.scale, life: 0.8, spread: 0.4 * e.scale });
+  fx.splat(v.set(e.x, 0, e.z), new THREE.Vector3(0, 1, 0), 0.8 * e.scale, 0x8fae3a);
+  sfx.squawk(pan(e), Math.sqrt(e.scale));
+  if (e.type === 'boss') { shake = 1; sfx.boom(pan(e)); }
+}
+function updateEnemy(e, dt) {
+  const { root } = e;
+  e.flash -= dt;
+  const skin = e.flash > 0 ? FLASH : SKIN;
+  if (e.skins[0].material !== skin) for (const m of e.skins) m.material = skin;
+
+  if (e.dead) { // topple over, then sink away
+    e.dead += dt;
+    const k = Math.min(1, e.dead / 0.35);
+    root.rotation.z = e.spin * k * k * 1.5;
+    root.position.y = Math.max(0, e.y - e.dead * 5) + Math.sin(k * Math.PI) * 0.25 + 0.3 * e.scale * k - Math.max(0, e.dead - 2) * 1.4 * e.scale;
+    e.wingL.rotation.z = e.wingR.rotation.z = 1.1 * k;
+    e.legL.rotation.x = Math.sin(e.dead * 26) * 0.6 * Math.max(0, 1 - e.dead);
+    e.legR.rotation.x = -e.legL.rotation.x;
+    if (e.dead > 3) scene.remove(root);
+    return;
+  }
+
+  const dx = P.x - e.x, dz = P.z - e.z, dist = Math.hypot(dx, dz) || 1e-3, dy = P.y - e.y;
+  if (e.rise > 0) { // claw out of the ground
+    e.rise -= dt * 1.3;
+    root.position.set(e.x + rand(-0.03, 0.03), -1.7 * e.scale * Math.max(0, e.rise) ** 1.5, e.z);
+    root.rotation.y = e.yaw;
+    e.wingL.rotation.z = 1.4 + Math.sin(time * 22) * 0.4;
+    e.wingR.rotation.z = -e.wingL.rotation.z;
+    if (Math.random() < dt * 40) fx.goo.emit(root.position.clone().setY(0.1), 2, 0x5b4025, { speed: 2.6, up: 3, size: 0.09 * e.scale, spread: e.scale, life: 0.6 });
+    return;
+  }
+
+  eye.set(e.x, e.y + 1.1 * e.scale, e.z);
+  dir.set(dx, P.y + 1 - eye.y, dz);
+  const far = dir.length();
+  const sees = !sim.hitWorld(eye, dir.divideScalar(far), far, world.boxes);
+  const near = dist < e.reach && Math.abs(dy) < 1.5 * e.scale;
+  const shoots = e.range && !near && sees && dist < e.range;
+
+  e.wait -= dt;
+  if (e.windup > 0) {
+    e.windup -= dt;
+    if (e.windup <= 0) {
+      e.wait = e.cooldown * rand(0.85, 1.2);
+      if (e.throwing) {
+        sfx.spit(pan(e));
+        const from = headOf(e, new THREE.Vector3()), t = clamp(dist / 17, 0.35, 1.6), base = Math.atan2(P.x + P.vx * t * 0.5 - from.x, P.z + P.vz * t * 0.5 - from.z);
+        for (let i = 0; i < e.volley; i++) {
+          const a = base + (i - (e.volley - 1) / 2) * 0.17;
+          rots.push({ x: from.x, y: from.y, z: from.z, vx: (Math.sin(a) * dist) / t, vz: (Math.cos(a) * dist) / t, vy: (P.y + 0.9 - from.y) / t + 0.5 * 14 * t, damage: e.shot, from: e });
+        }
+      } else if (dist < e.reach * 1.2 && Math.abs(dy) < 1.7 * e.scale) hurtPlayer(e.damage, e);
+    }
+  } else if (e.wait <= 0 && (near || shoots)) {
+    e.windup = e.windupFull = near ? 0.32 : 0.6;
+    e.throwing = !near;
+  }
+
+  // Walk straight when the way is clear, otherwise follow the field around cover.
+  const way = (sees && dist < 14) || dist < 2 ? null : sim.steer(field, e.x, e.z);
+  let wx = way ? way.x : dx / dist, wz = way ? way.z : dz / dist;
+  const hold = e.windup > 0 || near || (shoots && dist < e.range * 0.7);
+  if (hold) wx = wz = 0;
+  for (const o of enemies) {
+    if (o === e || o.dead) continue;
+    const ox = e.x - o.x, oz = e.z - o.z, gap = (e.r + o.r) * 1.15, d = Math.hypot(ox, oz);
+    if (d < gap && d > 1e-3) { const push = ((gap - d) / gap) * 2.2; wx += (ox / d) * push; wz += (oz / d) * push; }
+  }
+  const k = ease(8, dt);
+  e.vx += (wx * e.speed - e.vx) * k;
+  e.vz += (wz * e.speed - e.vz) * k;
+  if (e.grounded && dy > 0.9 && dist < 4) { e.vy = Math.sqrt(2 * sim.GRAVITY * (dy + 0.7)); sfx.jump(); } // no safe perch for the player
+  sim.moveBody(e, world.boxes, dt);
+
+  const face = hold || sees ? Math.atan2(dx, dz) : Math.atan2(e.vx, e.vz);
+  e.yaw += Math.atan2(Math.sin(face - e.yaw), Math.cos(face - e.yaw)) * ease(9, dt);
+  const speed = Math.hypot(e.vx, e.vz);
+  e.step += (dt * speed * 3.1) / e.scale;
+  const stride = Math.min(1, speed / 2), swing = Math.sin(e.step) * 0.85 * stride;
+  root.position.set(e.x, e.y + Math.abs(Math.cos(e.step)) * 0.07 * stride * e.scale, e.z);
+  root.rotation.set(0.1 * stride, e.yaw, Math.sin(e.step) * 0.07 * stride);
+  e.legL.rotation.x = swing; e.legR.rotation.x = -swing;
+  const w = e.windup > 0 ? 1 - e.windup / e.windupFull : 0;
+  const strike = e.wait > e.cooldown * 0.75 ? 1 : 0;
+  e.head.rotation.x += ((w ? -0.85 * w : strike * 0.95) + (w ? 0 : Math.sin(e.step * 2) * 0.13 * stride) - e.head.rotation.x) * ease(strike ? 30 : 14, dt);
+  e.head.position.z = 0.34 + Math.sin(e.step * 2) * 0.05 * stride;
+  const flap = e.grounded ? 0.12 + w * 0.9 + Math.sin(e.step) * 0.1 * stride : 0.8 + Math.sin(time * 34) * 0.7;
+  e.wingL.rotation.z = flap; e.wingR.rotation.z = -flap;
+
+  if (Math.random() < dt * 2.2) fx.glow.emit(v.set(e.x, e.y + 1.1 * e.scale, e.z), 1, 0x2f4a0a, { speed: 0.3, up: 0.7, size: 0.3 * e.scale, life: 1.3, spread: 0.6 });
+  if ((e.talk -= dt) < 0) { e.talk = rand(4, 11); if (dist < 20) sfx.cluck(pan(e), Math.sqrt(e.scale)); }
+}
+
+// ---------- Projectiles ----------
+const centre = new THREE.Vector3();
+// Nearest enemy along a step of flight, as {e, t, head}.
+function hitEnemy(o, d, len, skip) {
+  let best = null;
+  for (const e of enemies) {
+    if (e.dead || e.rise > 0.6 || skip.includes(e)) continue;
+    for (const head of [true, false]) {
+      const r = (head ? 0.27 : 0.52) * e.scale;
+      if (head) headOf(e, centre); else centre.set(e.x, e.y + 0.85 * e.scale, e.z);
+      centre.sub(o);
+      const t = clamp(centre.dot(d), 0, len);
+      if (centre.addScaledVector(d, -t).lengthSq() < r * r && (!best || t < best.t - (best.e === e ? 0.6 * e.scale : 0))) best = { e, t, head };
+    }
+  }
+  return best;
+}
+function explode(at, skip) {
+  const r = stats.blast;
+  fx.glow.emit(at, 7, 0xff8a24, { speed: 2.5, size: r * 0.3, life: 0.28, spread: r * 0.4 });
+  fx.goo.emit(at, 8, 0xffb21a, { speed: 6, up: 2, size: 0.07, life: 0.6 });
+  fx.flash(at, 30, 0xff9a3a);
+  sfx.boom(pan(at));
+  for (const e of enemies) {
+    if (e.dead || e === skip || e.rise > 0.6) continue;
+    centre.set(e.x, e.y + 0.8 * e.scale, e.z);
+    if (centre.distanceTo(at) < r + 0.5 * e.scale) hurtEnemy(e, stats.damage * 0.5, 0, centre.clone());
+  }
+}
+function updateEggs(dt) {
+  const o = new THREE.Vector3(), d = new THREE.Vector3(), at = new THREE.Vector3(), normal = new THREE.Vector3();
+  eggs = eggs.filter((g) => {
+    const len = EGG_SPEED * dt;
+    o.set(g.x, g.y, g.z); d.set(g.dx, g.dy, g.dz);
+    const wall = sim.hitWorld(o, d, len, world.boxes);
+    for (let hit; (hit = hitEnemy(o, d, wall ? wall.t : len, g.hit)); ) {
+      const { e, t, head } = hit, crit = Math.random() < stats.crit;
+      at.copy(o).addScaledVector(d, t);
+      g.hit.push(e);
+      hurtEnemy(e, stats.damage * (head ? 2 : 1) * (crit ? 2 : 1), head ? 2 : crit ? 1 : 0, at);
+      $('marker').style.color = e.dead ? '#ff4a30' : '#fff';
+      $('marker').animate([{ opacity: 1, transform: `scale(${e.dead ? 1.5 : 1.15})` }, { opacity: 0, transform: 'none' }], e.dead ? 320 : 170);
+      sfx.hit(head);
+      fx.goo.emit(at, 6, 0xffb21a, { speed: 3.5, up: 1, size: 0.045, life: 0.45 });
+      fx.goo.emit(at, 3, 0xfff6e0, { speed: 3, size: 0.035, life: 0.4 });
+      fx.feathers.emit(at, 2, 0x7d8560, { speed: 2.5, up: 1, size: 0.09, life: 1 });
+      e.vx += g.dx * (3 / e.scale); e.vz += g.dz * (3 / e.scale);
+      if (stats.blast) explode(at, e);
+      if (g.pierce-- <= 0) return false;
+    }
+    if (wall) {
+      at.copy(o).addScaledVector(d, wall.t);
+      normal.set(0, 0, 0)[wall.axis] = wall.sign;
+      fx.splat(at, normal, rand(0.13, 0.22));
+      fx.goo.emit(at, 4, 0xfff3d8, { speed: 2.4, up: 1, size: 0.035, life: 0.4 });
+      if (stats.blast) explode(at); else sfx.splat(pan(at));
+      return false;
+    }
+    g.x += g.dx * len; g.y += g.dy * len; g.z += g.dz * len;
+    return (g.gone += len) < 90;
+  });
+}
+function updateRots(dt) {
+  const d = new THREE.Vector3(), normal = new THREE.Vector3();
+  rots = rots.filter((g) => {
+    g.vy -= 14 * dt;
+    d.set(g.vx, g.vy, g.vz);
+    const len = d.length() * dt;
+    const wall = sim.hitWorld(g, d.normalize(), len, world.boxes);
+    if (wall) {
+      v.set(g.x, g.y, g.z).addScaledVector(d, wall.t);
+      normal.set(0, 0, 0)[wall.axis] = wall.sign;
+      fx.splat(v, normal, 0.5, 0x86c02a);
+    } else {
+      g.x += g.vx * dt; g.y += g.vy * dt; g.z += g.vz * dt;
+      if (Math.random() < dt * 30) fx.glow.emit(g, 1, 0x3f7a10, { speed: 0.2, size: 0.16, life: 0.4 });
+      if (Math.hypot(g.x - P.x, g.z - P.z) > 0.75 || g.y < P.y - 0.2 || g.y > P.y + 1.8) return true;
+      hurtPlayer(g.damage, g.from);
+      return false;
+    }
+    fx.goo.emit(v, 14, 0x86c02a, { speed: 4, up: 2, size: 0.07, life: 0.6 });
+    fx.glow.emit(v, 3, 0x4f8a14, { speed: 0.8, size: 0.5, life: 0.5 });
+    sfx.splat(pan(v));
+    return false;
+  });
+}
+
+// ---------- Loop ----------
+function step(dt) {
+  if ((fieldIn -= dt) <= 0 || !field) { field = sim.flowField(grid, P.x, P.z); fieldIn = 0.2; }
+  updatePlayer(dt);
+  updateCamera(dt);
+  if (queue.length && (spawnIn -= dt) <= 0 && enemies.filter((e) => !e.dead).length < MAX_ALIVE) {
+    spawn(queue.shift());
+    spawnIn = Math.max(0.22, 1.1 - wave * 0.06);
+  }
+  for (const e of enemies) { updateEnemy(e, dt); if (mode !== 'play') return; }
+  enemies = enemies.filter((e) => e.dead < 3);
+  updateEggs(dt);
+  updateRots(dt);
+  if (mode !== 'play') return;
+  if (!queue.length && enemies.every((e) => e.dead)) {
+    if (clearIn === null) { clearIn = 1.7; rots = []; P.hp = Math.min(stats.maxHp, P.hp + 25); sfx.clear(); banner('Wave cleared'); }
+    else if ((clearIn -= dt) <= 0) openUpgrades();
+  }
+}
+const timer = new THREE.Timer();
+timer.connect(document);
+function frame() {
+  timer.update();
+  const dt = Math.min(timer.getDelta(), 0.05);
+  if (mode === 'play') {
+    time += dt;
+    step(clearIn !== null && clearIn > 1.1 ? dt * 0.3 : dt); // slow motion on the last kill
+    drawHud();
+  } else if (mode === 'menu') {
+    time += dt;
+    const a = 0.85 + Math.sin(time * 0.12) * 0.35;
+    camera.position.set(4.5 + Math.sin(a) * 3.6, 2.1, 5 + Math.cos(a) * 3.6);
+    camera.lookAt(4.5 - Math.cos(a) * 1.15, 2.25, 5 + Math.sin(a) * 1.15); // hero sits right of the title
+    hero.head.rotation.set(Math.sin(time * 1.7) * 0.06, Math.sin(time * 0.8) * 0.4, 0);
+    hero.wingL.rotation.z = 0.1 + Math.sin(time * 2) * 0.04; hero.wingR.rotation.z = -hero.wingL.rotation.z;
+  } else if (mode === 'dead') updateCamera(dt);
+  if (mode !== 'pause') { world.update(dt); fx.update(dt, camera, eggs, rots); }
+  renderer.render(scene, camera);
+}
+renderer.setAnimationLoop(frame);
+
+if (import.meta.env.DEV) window.coop = { P, step, renderer, camera, scene, get s() { return { mode, wave, kills, ammo, stats, stacks, enemies, eggs, rots, queue }; }, set firing(f) { firing = f; }, set stats(o) { Object.assign(stats, o); }, set wave(n) { wave = n; }, spawn };
