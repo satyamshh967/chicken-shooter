@@ -14,8 +14,9 @@ test('offers are three distinct powerups and never one that is maxed out', () =>
 });
 
 test('every powerup changes the stats, and stacks', () => {
-  for (const p of S.POWERUPS) {
-    const s = S.baseStats();
+  for (const p of [...S.POWERUPS, ...S.NESTS]) {
+    const s = S.baseStats(), seen = S.preview(s, p);
+    assert.ok(seen.label && seen.from !== seen.to, `${p.id} shows its effect`);
     p.apply(s);
     const once = JSON.stringify(s);
     p.apply(s);
@@ -65,4 +66,40 @@ test('a chicken behind a wall walks around it to the player', () => {
 test('the field still reaches everyone when the player stands on cover', () => {
   const dist = S.flowField(S.blockedCells(wall), 0, 0);
   assert.ok(S.distanceAt(dist, 20, 20) < 65535);
+});
+
+test('xp turns into levels, and each level is worth one golden egg', () => {
+  assert.deepEqual(S.levelOf(0), { level: 1, into: 0, need: 100 });
+  assert.deepEqual(S.levelOf(99).level, 1);
+  assert.deepEqual(S.levelOf(100), { level: 2, into: 0, need: 160 });
+  assert.deepEqual(S.levelOf(270), { level: 3, into: 10, need: 220 });
+  assert.equal(S.eggsLeft({ xp: 270, ranks: { shells: 1 } }), 1);
+});
+
+test('a save survives a round trip, and a damaged or edited one is made safe', () => {
+  const save = { xp: 5000, best: 9, ranks: { shells: 2, talons: 0, breakfast: 1, pockets: 0, spurs: 5, bones: 0 } };
+  assert.deepEqual(S.readSave(JSON.stringify(save)), save);
+  for (const bad of [undefined, null, '', '{', 'null', '7', '{"xp":"lots","best":-4,"ranks":null}']) {
+    const s = S.readSave(bad);
+    assert.deepEqual([s.xp, s.best, S.eggsLeft(s)], [0, 0, 0], String(bad));
+  }
+  const cheat = S.readSave('{"xp":100,"ranks":{"shells":99,"talons":99}}');
+  assert.deepEqual([cheat.ranks.shells, cheat.ranks.talons, S.eggsLeft(cheat)], [1, 0, 0]);
+});
+
+const run = (b, wish, seconds, dt = 1 / 60) => { for (let t = 0; t < seconds; t += dt) S.drive(b, wish, 7, dt); return Math.hypot(b.vx, b.vz); };
+const ahead = { x: 1, z: 0 }, still = { x: 0, z: 0 };
+
+test('running reaches full speed quickly and stops quickly, at any frame rate', () => {
+  for (const dt of [1 / 20, 1 / 60, 1 / 240]) {
+    const b = { vx: 0, vz: 0, grounded: true };
+    assert.ok(Math.abs(run(b, ahead, 0.5, dt) - 7) < 0.01, `top speed at ${dt}`);
+    assert.ok(run(b, still, 0.6, dt) < 0.2, `stops at ${dt}`);
+  }
+});
+
+test('slides and jumps keep their speed, but nothing passes the limit', () => {
+  assert.ok(run({ vx: 11, vz: 0, grounded: true, slide: 1 }, ahead, 0.4) > 7);
+  assert.ok(Math.abs(run({ vx: 11, vz: 0, grounded: false }, ahead, 1) - 11) < 1e-9);
+  assert.ok(run({ vx: 26, vz: 0, grounded: false }, { x: 0, z: 1 }, 2) <= 7 * 1.7 + 1e-9);
 });

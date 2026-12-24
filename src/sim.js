@@ -6,7 +6,7 @@ const STEP = 0.4;
 
 export const baseStats = () => ({
   damage: 22, fireRate: 7, eggs: 1, pierce: 0, blast: 0, crit: 0.05,
-  mag: 24, reload: 1.5, maxHp: 100, lifesteal: 0, speed: 7, jumps: 1,
+  mag: 24, reload: 1.5, maxHp: 100, lifesteal: 0, speed: 7, jumps: 1, dashEvery: 2,
 });
 
 export const POWERUPS = [
@@ -29,12 +29,54 @@ export function offer(stacks, rand = Math.random) {
   return Array.from({ length: 3 }, () => pool.splice(Math.floor(rand() * pool.length), 1)[0]);
 }
 
+// Permanent upgrades. Every level earns one golden egg, and each egg fills one slot in a nest box.
+export const NEST_SLOTS = 5;
+export const NESTS = [
+  { id: 'shells', name: 'Hard Shells', apply: (s) => (s.damage *= 1.06) },
+  { id: 'talons', name: 'Quick Talons', apply: (s) => (s.fireRate *= 1.05) },
+  { id: 'breakfast', name: 'Big Breakfast', apply: (s) => (s.maxHp += 10) },
+  { id: 'pockets', name: 'Deep Pockets', apply: (s) => (s.mag += 4) },
+  { id: 'spurs', name: 'Racing Spurs', apply: (s) => (s.speed *= 1.03) },
+  { id: 'bones', name: 'Light Bones', apply: (s) => (s.dashEvery *= 0.88) },
+];
+
+export function levelOf(xp) {
+  let level = 1, need = 100;
+  while (xp >= need) { xp -= need; level++; need += 60; }
+  return { level, into: xp, need };
+}
+export const eggsLeft = (save) => levelOf(save.xp).level - 1 - Object.values(save.ranks).reduce((a, b) => a + b, 0);
+
+// Saved progress comes from the browser, so it can be missing, damaged or edited: never trust its numbers.
+export function readSave(text) {
+  let raw;
+  try { raw = JSON.parse(text); } catch { /* damaged: start fresh */ }
+  const whole = (n, max = 1e9) => Math.min(max, Math.max(0, Math.floor(n) || 0));
+  const save = { xp: whole(raw?.xp), best: whole(raw?.best), ranks: {} };
+  for (const n of NESTS) save.ranks[n.id] = whole(raw?.ranks?.[n.id], Math.min(NEST_SLOTS, eggsLeft(save)));
+  return save;
+}
+
+const LABELS = {
+  damage: ['Damage'], fireRate: ['Shots per second'], eggs: ['Eggs per shot'], pierce: ['Chickens pierced'], blast: ['Blast radius', ' m'],
+  crit: ['Double damage chance', '%', 100], mag: ['Magazine'], reload: ['Reload', ' s'], maxHp: ['Max health'], lifesteal: ['Health per kill'],
+  speed: ['Speed', ' m/s'], jumps: ['Jumps'], dashEvery: ['Dash recharge', ' s'],
+};
+// What one more of an upgrade does to these stats, as {label, from, to}.
+export function preview(stats, upgrade) {
+  const next = { ...stats };
+  upgrade.apply(next);
+  const key = Object.keys(next).find((k) => next[k] !== stats[k]), [label, unit = '', times = 1] = LABELS[key];
+  const show = (v) => +(v * times).toFixed(1) + unit;
+  return { label, from: show(stats[key]), to: show(next[key]) };
+}
+
 export const ENEMIES = {
-  rotter: { hp: 60, speed: 4.4, damage: 9, scale: 1, reach: 1.7, cooldown: 1 },
-  runner: { hp: 30, speed: 7.6, damage: 6, scale: 0.78, reach: 1.5, cooldown: 0.8 },
-  spitter: { hp: 55, speed: 3.4, damage: 9, scale: 1.1, reach: 1.7, cooldown: 2.4, range: 17, volley: 1, shot: 11 },
-  tank: { hp: 280, speed: 3, damage: 24, scale: 1.6, reach: 2.5, cooldown: 1.5 },
-  boss: { hp: 1500, speed: 3, damage: 30, scale: 3, reach: 4.4, cooldown: 1.9, range: 28, volley: 5, shot: 11 },
+  rotter: { xp: 10, hp: 60, speed: 4.4, damage: 9, scale: 1, reach: 1.7, cooldown: 1 },
+  runner: { xp: 9, hp: 30, speed: 7.6, damage: 6, scale: 0.78, reach: 1.5, cooldown: 0.8 },
+  spitter: { xp: 14, hp: 55, speed: 3.4, damage: 9, scale: 1.1, reach: 1.7, cooldown: 2.4, range: 17, volley: 1, shot: 11 },
+  tank: { xp: 35, hp: 280, speed: 3, damage: 24, scale: 1.6, reach: 2.5, cooldown: 1.5 },
+  boss: { xp: 250, hp: 1500, speed: 3, damage: 30, scale: 3, reach: 4.4, cooldown: 1.9, range: 28, volley: 5, shot: 11 },
 };
 export const hpScale = (wave) => 1.16 ** (wave - 1);
 export const damageScale = (wave) => 1 + 0.07 * (wave - 1);
@@ -71,6 +113,26 @@ export function moveBody(b, boxes, dt) {
   b.z = Math.max(-edge, Math.min(edge, b.z));
   b.grounded = b.y <= floor;
   if (b.grounded) { b.y = floor; b.vy = 0; }
+}
+
+export const DASH = { speed: 26, time: 0.15, charges: 2 };
+// Quake-style running: friction on the ground, and acceleration capped only along the wished direction,
+// so speed from a dash or slide carries through jumps. `wish` is a unit vector, or zero.
+export function drive(b, wish, speed, dt) {
+  const v = Math.hypot(b.vx, b.vz), sliding = b.slide > 0;
+  if (b.grounded && v) {
+    const keep = Math.max(0, v - Math.max(v, 2) * (sliding ? 1 : 9) * dt) / v;
+    b.vx *= keep;
+    b.vz *= keep;
+  }
+  const add = speed - b.vx * wish.x - b.vz * wish.z;
+  if (add > 0 && !sliding) {
+    const a = Math.min(add, speed * (b.grounded ? 12 : 3) * dt);
+    b.vx += wish.x * a;
+    b.vz += wish.z * a;
+  }
+  const over = Math.hypot(b.vx, b.vz) / (speed * 1.7);
+  if (over > 1) { b.vx /= over; b.vz /= over; }
 }
 
 // First thing a segment hits: the ground or a box. `d` is a unit vector. Returns {t, axis, sign} or null.

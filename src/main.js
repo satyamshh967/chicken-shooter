@@ -32,26 +32,46 @@ gun.root.visible = false;
 gun.root.scale.setScalar(0.8);
 camera.add(gun.root);
 
-// Title screen: our bird stands on a hay bale.
-const hero = makeChicken('hero');
-hero.root.position.set(4.5, 1.2, 5);
-hero.root.rotation.y = 0.5;
-scene.add(hero.root);
+// Home page: our bird stands on a hay bale while the rotten ones gather behind it.
+const stage = new THREE.Group();
+scene.add(stage);
+const pose = (type, x, y, z, turn) => {
+  const bird = makeChicken(type);
+  bird.root.position.set(x, y, z);
+  bird.root.rotation.y = turn;
+  bird.root.scale.setScalar(sim.ENEMIES[type]?.scale ?? 1);
+  stage.add(bird.root);
+  return bird;
+};
+const hero = pose('hero', 4.5, 1.2, 5, 0.25);
+const lurkers = [pose('rotter', 2.3, 0, 0.6, 0.4), pose('spitter', 7.2, 0, -0.6, -0.1), pose('runner', 5.6, 0, 1.6, 0), pose('tank', 0.4, 0, -4.5, 0.5), pose('rotter', 3.6, 0, -6, 0.2)];
+let cheer = 0, lookX = 0, lookY = 0;
 
-const P = { r: 0.45, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
+let save = sim.readSave(null);
+try {
+  save = sim.readSave(localStorage.coopSave);
+  save.best = Math.max(save.best, +localStorage.coopBest || 0); // records from before levels existed
+} catch { /* storage blocked: start fresh */ }
+function store() {
+  try { localStorage.coopSave = JSON.stringify(save); } catch { /* storage blocked: progress lasts until the tab closes */ }
+}
+
+const P = { r: 0.45, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, slide: 0, dash: 0, eye: EYE };
 const v = new THREE.Vector3(), dir = new THREE.Vector3(), eye = new THREE.Vector3();
 const keys = new Set();
-let mode = 'menu', stats, stacks, wave, kills, queue, spawnIn, clearIn, offers;
+let mode, stats, stacks, wave, kills, runXp, queue, spawnIn, clearIn, offers;
 let enemies = [], eggs = [], rots = [], field, fieldIn = 0;
 let ammo, reloading, cool, firing = false, heat = 0, kick = 0, shake = 0, jumps = 0, bob = 0, swayX = 0, swayY = 0, time = 0;
+let wantJump = 0, wantSlide = false, air = 0, charges = 0, lean = 0;
 
 // ---------- Modes ----------
 function setMode(next) {
   mode = next;
   for (const id of ['menu', 'pause', 'upgrade', 'dead']) $(id).hidden = id !== mode;
-  $('hud').hidden = mode === 'menu';
+  $('hud').hidden = mode !== 'play';
   gun.root.visible = mode !== 'menu' && mode !== 'dead';
-  hero.root.visible = mode === 'menu';
+  stage.visible = mode === 'menu';
+  $(mode)?.querySelector('.slot')?.append($('controls')); // one list of controls, shown on both the home and pause screens
   if (mode !== 'play') { keys.clear(); firing = false; }
 }
 async function lock() {
@@ -61,18 +81,30 @@ document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement) { if (mode === 'pause') setMode('play'); } else if (mode === 'play') setMode('pause');
 });
 
-function startRun() {
-  unlock();
+function clearYard() {
   for (const e of enemies) scene.remove(e.root);
   enemies = []; eggs = []; rots = [];
-  stats = sim.baseStats(); stacks = {}; wave = 0; kills = 0;
-  Object.assign(P, { x: 0, y: 0, z: 13, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, hp: stats.maxHp });
+}
+function goHome() {
+  clearYard();
+  setMode('menu');
+  drawHome();
+}
+function startRun() {
+  unlock();
+  clearYard();
+  stats = sim.baseStats(); stacks = {}; wave = 0; kills = 0; runXp = 0;
+  for (const n of sim.NESTS) for (let i = 0; i < save.ranks[n.id]; i++) n.apply(stats);
+  Object.assign(P, { x: 0, y: 0, z: 13, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, hp: stats.maxHp, slide: 0, dash: 0, eye: EYE });
+  charges = sim.DASH.charges; lean = heat = kick = shake = 0;
   ammo = stats.mag; reloading = cool = 0;
   drawPerks();
   nextWave();
 }
 function nextWave() {
   wave++;
+  save.best = Math.max(save.best, wave);
+  store();
   queue = sim.waveEnemies(wave).map((type) => ({ type, order: type === 'boss' ? -1 : Math.random() })).sort((a, b) => a.order - b.order).map((q) => q.type);
   spawnIn = 1.6; clearIn = null;
   setMode('play');
@@ -83,9 +115,9 @@ function nextWave() {
 function openUpgrades() {
   offers = sim.offer(stacks);
   $('cards').replaceChildren(...offers.map((p, i) => {
-    const b = document.createElement('button'), had = stacks[p.id] ?? 0;
+    const b = document.createElement('button'), had = stacks[p.id] ?? 0, now = sim.preview(stats, p);
     b.className = 'sack';
-    b.innerHTML = `<kbd>${i + 1}</kbd><span class="icon" aria-hidden="true">${p.icon}</span><h3>${p.name}</h3><div>${p.text}</div><footer>${had ? `Stack ${had} to ${had + 1}` : 'New'}</footer>`;
+    b.innerHTML = `<kbd>${i + 1}</kbd><span class="icon" aria-hidden="true">${p.icon}</span><h3>${p.name}</h3><div>${p.text}</div><p>${now.label}<br><s>${now.from}</s> <b>${now.to}</b></p><footer>${had ? `You have ${had}` : 'New'}</footer>`;
     b.onclick = () => choose(i);
     return b;
   }));
@@ -104,9 +136,9 @@ function choose(i) {
 }
 function die() {
   sfx.dead();
-  let best = wave;
-  try { best = Math.max(wave, +localStorage.coopBest || 0); localStorage.coopBest = best; } catch { /* storage blocked: the run still ends normally */ }
-  $('result').textContent = `You reached wave ${wave} and dropped ${kills} rotten chicken${kills === 1 ? '' : 's'}. Best wave: ${best}.`;
+  const spare = sim.eggsLeft(save);
+  $('result').textContent = `You reached wave ${wave}, dropped ${kills} rotten chicken${kills === 1 ? '' : 's'} and earned ${runXp} XP. Best wave: ${save.best}.`;
+  $('spend').textContent = spare ? `Place ${spare} golden egg${spare === 1 ? '' : 's'}` : 'Go home';
   setMode('dead');
   document.exitPointerLock();
 }
@@ -114,6 +146,18 @@ function die() {
 // ---------- Input ----------
 $('start').onclick = $('again').onclick = startRun;
 $('resume').onclick = lock;
+$('quit').onclick = $('spend').onclick = goHome;
+function dash() {
+  if (charges < 1) return;
+  charges--;
+  const w = wished(), still = !w.x && !w.z;
+  P.vx = (still ? -Math.sin(P.yaw) : w.x) * sim.DASH.speed;
+  P.vz = (still ? -Math.cos(P.yaw) : w.z) * sim.DASH.speed;
+  P.dash = sim.DASH.time;
+  P.slide = 0;
+  fx.feathers.emit(P, 10, 0xfff6e6, { speed: 2, up: 1, size: 0.09, life: 0.8, spread: 0.8 });
+  sfx.dash();
+}
 addEventListener('keydown', (e) => {
   if (mode === 'upgrade' && !e.repeat && offers[e.key - 1]) return choose(e.key - 1);
   if (mode !== 'play') return;
@@ -121,16 +165,20 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   keys.add(e.code);
   if (e.code === 'KeyR') reload();
-  if (e.code === 'Space' && jumps < stats.jumps) {
-    P.vy = 8.6; jumps++;
-    sfx.jump();
-    if (jumps > 1) fx.feathers.emit(P, 8, 0xfff6e6, { speed: 2.5, size: 0.09, life: 0.9, spread: 0.7 });
-  }
+  if (e.code === 'KeyQ') dash();
+  if (e.code === 'KeyC') wantSlide = true;
+  if (e.code === 'Space') wantJump = 0.13;
 });
-addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('mousedown', (e) => { if (e.button === 0 && mode === 'play' && document.pointerLockElement) firing = true; });
+addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'KeyC') wantSlide = false; });
+addEventListener('mousedown', (e) => {
+  if (mode !== 'play' || !document.pointerLockElement) return;
+  if (e.button === 0) firing = true;
+  if (e.button === 2) dash();
+});
+addEventListener('contextmenu', (e) => { if (mode === 'play') e.preventDefault(); });
 addEventListener('mouseup', (e) => { if (e.button === 0) firing = false; });
 addEventListener('mousemove', (e) => {
+  lookX = (e.clientX / innerWidth) * 2 - 1; lookY = (e.clientY / innerHeight) * 2 - 1;
   if (mode !== 'play' || !document.pointerLockElement) return;
   P.yaw -= e.movementX * 0.0021;
   P.pitch = clamp(P.pitch - e.movementY * 0.0021, -1.5, 1.5);
@@ -162,6 +210,56 @@ function drawPerks() {
     return s;
   }));
 }
+const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+function drawLevel() {
+  const { level, into, need } = sim.levelOf(save.xp);
+  for (const id of ['level', 'hudLevel']) show(id, level);
+  for (const id of ['xpBar', 'hudXp']) fill(id, into / need);
+  show('xpText', `${into} of ${need} XP`);
+}
+const boxes = sim.NESTS.map((n) => {
+  const b = document.createElement('button');
+  b.className = 'nest';
+  b.onclick = () => place(n, b);
+  $('boxes').append(b);
+  return b;
+});
+function drawHome() {
+  drawLevel();
+  const spare = sim.eggsLeft(save), stats = sim.baseStats();
+  for (const n of sim.NESTS) for (let i = 0; i < save.ranks[n.id]; i++) n.apply(stats);
+  const full = sim.NESTS.every((n) => save.ranks[n.id] === sim.NEST_SLOTS);
+  show('best', save.best ? `Best wave: ${save.best}` : 'No runs yet');
+  show('eggsLeft', full ? 'Every nest is full. Nothing left to upgrade.' : spare ? `You have ${plural(spare, 'golden egg')}. Pick a nest to place one.` : 'Each level earns a golden egg. Place it in a nest for a permanent upgrade.');
+  sim.NESTS.forEach((n, i) => {
+    const rank = save.ranks[n.id], done = rank === sim.NEST_SLOTS, now = sim.preview(stats, n);
+    boxes[i].setAttribute('aria-disabled', done || !spare);
+    boxes[i].innerHTML = `<h3>${n.name}</h3><p>${now.label}<br>${done ? `<b>${now.from}</b>, full` : `<s>${now.from}</s> <b>${now.to}</b>`}</p>
+      <span class="eggs" role="img" aria-label="${rank} of ${sim.NEST_SLOTS} eggs placed">${Array.from({ length: sim.NEST_SLOTS }, (_, k) => `<i class="${k < rank ? 'laid' : k === rank && spare ? 'next' : ''}"></i>`).join('')}</span>`;
+  });
+}
+function place(n, box) {
+  if (!sim.eggsLeft(save) || save.ranks[n.id] >= sim.NEST_SLOTS) return;
+  save.ranks[n.id]++;
+  store();
+  unlock();
+  sfx.pick();
+  cheer = 0.8;
+  drawHome();
+  if (!calm) [...box.querySelectorAll('.laid')].at(-1).animate([{ transform: 'translateY(-46px) rotate(-30deg)' }, { transform: 'translateY(4px) scale(1.12, .86)', offset: 0.7 }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.4, 0, .7, 1)' });
+}
+function gainXp(n) {
+  const before = sim.levelOf(save.xp).level;
+  save.xp += n; runXp += n;
+  store();
+  drawLevel();
+  const { level } = sim.levelOf(save.xp);
+  if (level === before) return;
+  P.hp = Math.min(stats.maxHp, P.hp + 20);
+  sfx.level();
+  $('levelUp').textContent = `Level ${level}! You earned a golden egg`;
+  $('levelUp').animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none', offset: 0.08 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], 3200);
+}
 const numbers = Array.from({ length: 40 }, () => Object.assign(document.createElement('div'), { className: 'num' }));
 document.body.append(...numbers);
 function number(at, amount, kind) {
@@ -183,11 +281,11 @@ function drawHud() {
   const boss = alive.find((e) => e.type === 'boss');
   $('boss').hidden = !boss;
   if (boss) fill('bossBar', boss.hp / boss.maxHp);
+  fill('dash1', charges); fill('dash2', charges - 1);
   $('cross').style.setProperty('--gap', `${5 + heat * 16 + Math.hypot(P.vx, P.vz) * 0.6}px`);
 }
 
 // ---------- Player ----------
-const forward = (out) => out.set(0, 0, -1).applyEuler(camera.rotation);
 // Where a sound comes from, left to right, relative to where we look.
 const pan = (o) => clamp(((o.x - P.x) * Math.cos(P.yaw) - (o.z - P.z) * Math.sin(P.yaw)) / 12, -0.9, 0.9);
 
@@ -215,7 +313,7 @@ function fire() {
   sfx.shoot();
 }
 function hurtPlayer(amount, from) {
-  if (mode !== 'play') return;
+  if (mode !== 'play' || P.dash > 0) return; // a dash dodges everything
   P.hp = Math.max(0, P.hp - amount * sim.damageScale(wave));
   shake = Math.min(1, shake + 0.5);
   sfx.hurt();
@@ -225,14 +323,37 @@ function hurtPlayer(amount, from) {
   $('from').animate([{ opacity: 1 }, { opacity: 0 }], 900);
   if (P.hp <= 0) die();
 }
-function updatePlayer(dt) {
+// The direction the movement keys ask for, as a unit vector, or zero.
+function wished() {
   const f = keys.has('KeyW') - keys.has('KeyS'), s = keys.has('KeyD') - keys.has('KeyA'), l = Math.hypot(f, s) || 1;
-  const sin = Math.sin(P.yaw), cos = Math.cos(P.yaw), k = ease(P.grounded ? 13 : 4, dt);
-  P.vx += (((s * cos - f * sin) / l) * stats.speed - P.vx) * k;
-  P.vz += (((-s * sin - f * cos) / l) * stats.speed - P.vz) * k;
+  const sin = Math.sin(P.yaw), cos = Math.cos(P.yaw);
+  return { x: (s * cos - f * sin) / l, z: (-s * sin - f * cos) / l };
+}
+function updatePlayer(dt) {
+  charges = Math.min(sim.DASH.charges, charges + dt / stats.dashEvery);
+  wantJump -= dt;
+  P.slide = Math.max(-1, P.slide - dt);
+  // Holding Space hops again on landing, before friction can bite, so speed carries over.
+  if ((wantJump > 0 || (keys.has('Space') && P.grounded)) && jumps < stats.jumps) {
+    P.vy = 8.6; jumps++; wantJump = 0; P.slide = Math.min(P.slide, 0); P.grounded = false;
+    sfx.jump();
+    if (jumps > 1) fx.feathers.emit(P, 8, 0xfff6e6, { speed: 2.5, size: 0.09, life: 0.9, spread: 0.7 });
+  }
+  const speed = Math.hypot(P.vx, P.vz);
+  if (wantSlide && P.grounded && speed > 4 && P.slide < -0.25) {
+    const push = Math.max(1, (stats.speed * 1.5) / speed);
+    P.vx *= push; P.vz *= push;
+    P.slide = 0.7; wantSlide = false;
+    sfx.slide();
+  }
+  if (P.slide > 0 && Math.random() < dt * 40) fx.goo.emit(P, 1, 0x7a5535, { speed: 1.6, up: 1.6, size: 0.05, spread: 0.6, life: 0.5 });
+  if (P.dash > 0) { P.dash -= dt; P.vy = 0; } else sim.drive(P, wished(), stats.speed, dt);
   const falling = P.vy;
   sim.moveBody(P, world.boxes, dt);
-  if (P.grounded) { if (falling < -7 && jumps) shake = Math.min(1, shake + 0.12); jumps = 0; } else jumps = Math.max(jumps, 1);
+  if (P.grounded) {
+    if (air > 0.25) P.eye -= clamp(-falling * 0.022, 0, 0.3); // knees bend on landing
+    jumps = air = 0;
+  } else if ((air += dt) > 0.1) jumps = Math.max(jumps, 1); // a jump just after leaving a ledge still counts as the first
 
   heat = Math.max(0, heat - dt * 1.7);
   if (reloading > 0 && (reloading -= dt) <= 0) ammo = stats.mag;
@@ -252,11 +373,16 @@ function updateCamera(dt) {
   kick *= Math.exp(-dt * 13);
   swayX *= Math.exp(-dt * 9); swayY *= Math.exp(-dt * 9);
   const j = calm ? 0 : shake * shake;
-  camera.position.set(P.x + rand(-j, j) * 0.12, P.y + EYE + (calm ? 0 : Math.sin(bob * 2) * 0.03 * Math.min(1, moving / 5)) + rand(-j, j) * 0.12, P.z + rand(-j, j) * 0.12);
-  camera.rotation.set(P.pitch, P.yaw, mode === 'dead' ? 0.6 : rand(-j, j) * 0.05);
+  P.eye += ((P.slide > 0 ? 0.8 : EYE) - P.eye) * ease(12, dt);
+  const side = P.vx * Math.cos(P.yaw) - P.vz * Math.sin(P.yaw), fast = Math.max(0, Math.hypot(P.vx, P.vz) - stats.speed);
+  lean += ((calm ? 0 : clamp(-side * 0.003, -0.04, 0.04) + (P.slide > 0 ? 0.05 : 0)) - lean) * ease(9, dt);
+  camera.fov += (75 + (calm ? 0 : Math.min(13, fast * 1.7)) - camera.fov) * ease(10, dt);
+  camera.updateProjectionMatrix();
+  camera.position.set(P.x + rand(-j, j) * 0.12, P.y + P.eye + (calm ? 0 : Math.sin(bob * 2) * 0.03 * Math.min(1, moving / 5)) + rand(-j, j) * 0.12, P.z + rand(-j, j) * 0.12);
+  camera.rotation.set(P.pitch, P.yaw, mode === 'dead' ? 0.6 : lean + rand(-j, j) * 0.05);
   const r = reloading > 0 ? Math.sin((1 - reloading / stats.reload) * Math.PI) : 0;
   gun.root.position.set(0.19 - swayX + Math.sin(bob) * 0.008, -0.215 + swayY - Math.abs(Math.cos(bob)) * 0.01 - r * 0.13, -0.46 + kick * 0.045);
-  gun.root.rotation.set(kick * 0.075 - swayY + r * 0.55, 0.05 - swayX * 1.5, r * 0.5);
+  gun.root.rotation.set(kick * 0.075 - swayY + r * 0.55, 0.05 - swayX * 1.5, r * 0.5 + lean * 2.5);
   gun.left.position.y = -0.085 - r * 0.16;
   const full = reloading > 0 ? 1 - reloading / stats.reload : ammo / stats.mag;
   gun.eggs.forEach((m, i) => (m.visible = i < Math.ceil(full * gun.eggs.length)));
@@ -282,6 +408,7 @@ function hurtEnemy(e, amount, kind, at) {
   number(at, amount, kind);
   if (e.hp > 0) return;
   kills++;
+  gainXp(e.xp);
   e.dead = 0.001;
   e.spin = rand(-1, 1) > 0 ? 1 : -1;
   P.hp = Math.min(stats.maxHp, P.hp + stats.lifesteal);
@@ -362,6 +489,8 @@ function updateEnemy(e, dt) {
   e.vz += (wz * e.speed - e.vz) * k;
   if (e.grounded && dy > 0.9 && dist < 4) { e.vy = Math.sqrt(2 * sim.GRAVITY * (dy + 0.7)); sfx.jump(); } // no safe perch for the player
   sim.moveBody(e, world.boxes, dt);
+  const gx = e.x - P.x, gz = e.z - P.z, gone = Math.hypot(gx, gz) || 1, gap = 0.45 + 0.8 * e.scale;
+  if (gone < gap && Math.abs(dy) < 1.5 * e.scale) { e.x += gx * (gap / gone - 1); e.z += gz * (gap / gone - 1); } // a crowd must not push one inside the camera
 
   const face = hold || sees ? Math.atan2(dx, dz) : Math.atan2(e.vx, e.vz);
   e.yaw += Math.atan2(Math.sin(face - e.yaw), Math.cos(face - e.yaw)) * ease(9, dt);
@@ -458,7 +587,7 @@ function updateRots(dt) {
     } else {
       g.x += g.vx * dt; g.y += g.vy * dt; g.z += g.vz * dt;
       if (Math.random() < dt * 30) fx.glow.emit(g, 1, 0x3f7a10, { speed: 0.2, size: 0.16, life: 0.4 });
-      if (Math.hypot(g.x - P.x, g.z - P.z) > 0.75 || g.y < P.y - 0.2 || g.y > P.y + 1.8) return true;
+      if (Math.hypot(g.x - P.x, g.z - P.z) > 0.75 || g.y < P.y - 0.2 || g.y > P.y + P.eye + 0.35 || P.dash > 0) return true;
       hurtPlayer(g.damage, g.from);
       return false;
     }
@@ -499,15 +628,25 @@ function frame() {
     drawHud();
   } else if (mode === 'menu') {
     time += dt;
-    const a = 0.85 + Math.sin(time * 0.12) * 0.35;
-    camera.position.set(4.5 + Math.sin(a) * 3.6, 2.1, 5 + Math.cos(a) * 3.6);
-    camera.lookAt(4.5 - Math.cos(a) * 1.15, 2.25, 5 + Math.sin(a) * 1.15); // hero sits right of the title
-    hero.head.rotation.set(Math.sin(time * 1.7) * 0.06, Math.sin(time * 0.8) * 0.4, 0);
-    hero.wingL.rotation.z = 0.1 + Math.sin(time * 2) * 0.04; hero.wingR.rotation.z = -hero.wingL.rotation.z;
+    cheer = Math.max(0, cheer - dt);
+    const k = ease(4, dt), a = 0.2 + (calm ? 0 : Math.sin(time * 0.15) * 0.06);
+    camera.position.set(4.5 + Math.sin(a) * 3.9, 2.35, 5 + Math.cos(a) * 3.9);
+    camera.lookAt(4.5, 2.1, 5);
+    // The hero watches the pointer, and hops when an egg goes into a nest.
+    hero.head.rotation.y += (lookX * 0.9 - hero.head.rotation.y) * k;
+    hero.head.rotation.x += (lookY * 0.35 - hero.head.rotation.x) * k;
+    hero.root.position.y = 1.2 + Math.abs(Math.sin(cheer * 8)) * 0.3 * cheer;
+    hero.wingL.rotation.z = 0.1 + Math.sin(time * 2) * 0.04 + (cheer ? 0.6 + Math.sin(time * 40) * 0.5 : 0);
+    hero.wingR.rotation.z = -hero.wingL.rotation.z;
+    lurkers.forEach((b, i) => {
+      b.head.rotation.set(Math.sin(time * 1.1 + i * 2) * 0.12, Math.sin(time * 0.5 + i * 1.7) * 0.35, Math.sin(time * 0.7 + i) * 0.15);
+      b.root.rotation.z = Math.sin(time * 0.9 + i * 1.3) * 0.05;
+    });
   } else if (mode === 'dead') updateCamera(dt);
   if (mode !== 'pause') { world.update(dt); fx.update(dt, camera, eggs, rots); }
   renderer.render(scene, camera);
 }
+goHome();
 renderer.setAnimationLoop(frame);
 
-if (import.meta.env.DEV) window.coop = { P, step, renderer, camera, scene, get s() { return { mode, wave, kills, ammo, stats, stacks, enemies, eggs, rots, queue }; }, set firing(f) { firing = f; }, set stats(o) { Object.assign(stats, o); }, set wave(n) { wave = n; }, spawn };
+if (import.meta.env.DEV) window.coop = { P, step, renderer, camera, scene, get s() { return { mode, wave, kills, ammo, stats, stacks, enemies, eggs, rots, queue, charges, jumps, save }; }, set firing(f) { firing = f; }, set stats(o) { Object.assign(stats, o); }, set wave(n) { wave = n; }, spawn };

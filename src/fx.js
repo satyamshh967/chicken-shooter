@@ -38,7 +38,8 @@ class Pool {
       o.x += o.vx * dt; o.z += o.vz * dt; o.y = Math.max(0.03, o.y + o.vy * dt);
       if (this.billboard) Q.copy(camera.quaternion);
       else Q.setFromEuler(E.set(o.spin + o.age * 5, o.spin * 2, o.age * 4));
-      M.compose(S.set(o.x, o.y, o.z).clone(), Q, S.setScalar(o.size * (this.grow ? 1 + this.grow * (1 - left) : Math.min(1, left * 3))));
+      const near = Math.min(1, S.set(o.x, o.y, o.z).distanceTo(camera.position) / 3); // shrink close up, so nothing blocks the view
+      M.compose(S.clone(), Q, S.setScalar(o.size * near * (this.grow ? 1 + this.grow * (1 - left) : Math.min(1, left * 3))));
       this.mesh.setMatrixAt(i, M);
       this.mesh.setColorAt(i, this.billboard ? C.set(o.color).multiplyScalar(left * left) : C.set(o.color));
     });
@@ -47,7 +48,7 @@ class Pool {
 }
 
 export function makeFx(scene) {
-  const feather = new THREE.SphereGeometry(1, 6, 5).scale(0.4, 0.07, 1);
+  const feather = new THREE.SphereGeometry(1, 12, 8).scale(0.32, 0.06, 1);
   const lit = () => new THREE.MeshStandardMaterial({ roughness: 0.45 });
   const c = document.createElement('canvas');
   c.width = c.height = 64;
