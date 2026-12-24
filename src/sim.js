@@ -1,5 +1,5 @@
 // Pure game rules: no three.js and no DOM, so `npm test` can run them in node.
-export const ARENA = 30; // half-size of the square yard, in metres
+export const ARENA = 50; // half-size of the square yard, in metres
 export const GRAVITY = 22;
 const N = ARENA * 2; // flow-field cells per side, 1 m each
 const STEP = 0.4;
@@ -140,6 +140,7 @@ export function hitWorld(o, d, len, boxes) {
   let best = null;
   if (d.y < 0 && -o.y / d.y <= len) best = { t: -o.y / d.y, axis: 'y', sign: 1 };
   for (const q of boxes) {
+    if (Math.abs(o.x - q.x) > len + q.hx || Math.abs(o.z - q.z) > len + q.hz) continue; // too far away to matter
     let near = 0, far = best ? best.t : len, axis = null;
     for (const a of ['x', 'y', 'z']) {
       const h = a === 'x' ? q.hx : a === 'z' ? q.hz : q.top / 2;
@@ -181,7 +182,8 @@ export function flowField(grid, px, pz) {
   }
   return dist;
 }
-export const distanceAt = (dist, x, z) => dist[cell(z) * N + cell(x)];
+export const cellAt = (x, z) => cell(z) * N + cell(x);
+export const distanceAt = (dist, x, z) => dist[cellAt(x, z)];
 
 // Direction to the neighbouring cell closest to the player, or null when no neighbour is reachable.
 export function steer(dist, x, z) {
@@ -199,3 +201,93 @@ export function steer(dist, x, z) {
   const dx = cx + bx + 0.5 - ARENA - x, dz = cz + bz + 0.5 - ARENA - z, l = Math.hypot(dx, dz) || 1;
   return { x: dx / l, z: dz / l };
 }
+// Can a body as wide as `b` walk straight there? Checks both of its sides, so it cannot snag on a corner.
+export function clearWalk(b, dx, dz, boxes) {
+  const far = Math.hypot(dx, dz) || 1e-6, d = { x: dx / far, y: 0, z: dz / far };
+  return [-0.95, 0.95].every((s) => !hitWorld({ x: b.x - d.z * b.r * s, y: b.y + 0.4, z: b.z + d.x * b.r * s }, d, far, boxes));
+}
+
+// ---------- Day and night ----------
+export const smooth = (a, b, x) => { const k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+// `t` runs 0 to 1: sunrise, noon at 0.25, sunset at 0.5, midnight at 0.75. Nights pass faster than days.
+export const nightAt = (t) => smooth(0.1, -0.15, Math.sin(t * Math.PI * 2));
+export const passTime = (t, dt) => (t + (dt / 300) * (1 + 0.7 * nightAt(t))) % 1;
+
+// ---------- Senses ----------
+export const SIGHT = { day: 32, night: 15, cone: 0.34 }; // metres, metres, cosine of the half angle (70 degrees)
+export const sightRange = (night) => SIGHT.day + (SIGHT.night - SIGHT.day) * night;
+
+// Metres of standing corn that a straight line on the ground passes through.
+export function cornBetween(a, b, corn) {
+  const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
+  let through = 0;
+  for (const c of corn) {
+    let near = 0, far = 1;
+    for (const [o, d, h] of [[a.x - c.x, dx, c.hx], [a.z - c.z, dz, c.hz]]) {
+      if (Math.abs(d) < 1e-9) { if (Math.abs(o) > h) far = -1; continue; }
+      const p = (-h - o) / d, q = (h - o) / d;
+      near = Math.max(near, Math.min(p, q));
+      far = Math.min(far, Math.max(p, q));
+    }
+    if (far > near) through += (far - near) * len;
+  }
+  return through;
+}
+
+// How well chicken `e` sees player `p`: 0 when hidden, up to 1 when close and in the open.
+export function visibility(e, p, { night, boxes, corn }) {
+  const eye = { x: e.x, y: e.y + 1.5 * e.scale, z: e.z }, d = { x: p.x - e.x, y: p.y + p.eye + 0.1 - eye.y, z: p.z - e.z };
+  const flat = Math.hypot(d.x, d.z) || 1e-6, far = Math.hypot(flat, d.y);
+  const range = sightRange(night) * (p.crouched ? 0.7 : 1);
+  if (far > range) return 0;
+  const heard = flat < (p.crouched ? 1.8 : 3.5); // close enough to notice without looking
+  if (!heard && (d.x * Math.sin(e.yaw + e.glance) + d.z * Math.cos(e.yaw + e.glance)) / flat < SIGHT.cone) return 0;
+  if (!heard && cornBetween(e, p, corn) > (p.crouched ? 0.8 : 2.5)) return 0;
+  if (hitWorld(eye, { x: d.x / far, y: d.y / far, z: d.z / far }, far, boxes)) return 0;
+  return 1 - 0.75 * (far / range);
+}
+
+const know = (e, at) => { e.goal = { x: at.x, z: at.z }; e.last = e.goal; e.trip = 0; };
+// A walkable spot within `r` metres of a point.
+export function nearby(at, r, reach, rand = Math.random) {
+  for (let i = 0; i < 30; i++) {
+    const a = rand() * Math.PI * 2, d = Math.sqrt(rand()) * r, x = at.x + Math.cos(a) * d, z = at.z + Math.sin(a) * d;
+    if (Math.max(Math.abs(x), Math.abs(z)) < ARENA - 1 && distanceAt(reach, x, z) < 65535) return { x, z };
+  }
+  return { x: at.x, z: at.z };
+}
+export const newMind = (goal) => ({ goal, last: goal, alert: 0, hunt: false, lost: 0, search: 9, idle: 0, trip: 0, glance: 0 });
+// A noise, or a friend's call: come and look, without knowing exactly where the player is.
+export function hear(e, at) {
+  if (e.hunt) return;
+  know(e, at);
+  e.search = 9;
+  e.alert = Math.max(e.alert, 0.45);
+}
+export function provoke(e, p) { e.hunt = true; e.alert = 1; e.lost = 0; know(e, p); }
+
+// Decides what a chicken knows and where it goes next. Returns how well it sees the player, and whether it has just spotted them.
+export function think(e, p, env, dt) {
+  const seen = visibility(e, p, env);
+  e.alert = Math.max(0, Math.min(1, e.alert + (seen ? seen * 2.4 : e.hunt ? 0 : -0.2) * dt));
+  const spotted = !e.hunt && seen > 0 && e.alert >= 1;
+  if (spotted) e.hunt = true;
+  e.trip += dt;
+  const there = Math.hypot(e.goal.x - e.x, e.goal.z - e.z) < 1.5 || e.trip > 14; // or it is taking too long: give up on that spot
+  if (e.hunt) {
+    e.lost = seen ? 0 : e.lost + dt;
+    if (e.lost < 0.9) know(e, p); // still follows round the corner you just took
+    else if (there) { e.hunt = false; e.alert = 0.6; e.search = 9; e.idle = 0.8; }
+  } else if (seen && e.alert > 0.35) { know(e, p); e.search = 6; } // glimpsed something: go and look
+  else {
+    e.search -= dt;
+    if (there && (e.idle -= dt) <= 0) {
+      // Searches around where you were last seen, then roams your side of the yard so a wave cannot stall.
+      e.goal = e.search > 0 ? nearby(e.last, 8, env.reach) : nearby(p, 22, env.reach);
+      e.idle = 0.5 + Math.random();
+      e.trip = 0;
+    }
+  }
+  return { seen, spotted };
+}
+export const pace = (e) => (e.hunt ? 1 : e.search > 0 ? 0.75 : 0.5);

@@ -34,17 +34,26 @@
   #boss { width: min(520px, 60vw); margin: 12px auto 0; }
   .bar { height: 16px; background: #1a0d0acc; border: 2px solid var(--cream); border-radius: 9px; overflow: hidden; }
   .bar b { display: block; height: 100%; width: 100%; background: var(--red); transform-origin: left; transition: transform .15s; }
-  #life { position: absolute; left: 32px; bottom: 28px; width: 270px; }
+  /* HUD plates share the timber and white trim of the nest boxes. */
+  #life, #ammo { position: absolute; bottom: 24px; padding: 10px 16px 13px; border: 4px solid #e9dcc2; border-radius: 5px; background: linear-gradient(#4a2a17e6, #1d0e08e6); box-shadow: 0 8px 18px #0008; }
+  #life { left: 24px; width: 286px; }
+  .low .big { color: #ff6a55; animation: pulse .7s infinite alternate; } @keyframes pulse { to { opacity: .55; } }
+  #radar { position: absolute; left: 20px; top: 18px; width: 200px; height: 200px; filter: drop-shadow(0 6px 10px #0009); }
+  #sight { display: inline-flex; align-items: center; gap: 9px; margin-top: 7px; padding: 3px 14px 3px 9px; border-radius: 5px; background: #1a0d0ab8; font-size: 17px; }
+  #sight svg { width: 32px; height: 20px; } #lids { transform-origin: 24px 15px; transition: transform .12s; }
+  #sight path { fill: none; stroke: currentColor; stroke-width: 4; } #sight circle { fill: currentColor; }
+  #sight[data-state=Hidden] { color: var(--rot); } #sight[data-state=Noticed], #sight[data-state="They lost you"] { color: var(--yolk); } #sight[data-state=Hunted] { color: #ff6a55; }
   #life .big { font-size: 44px; } #life small { font-size: 16px; opacity: .8; }
   #dashes { display: flex; gap: 6px; margin-top: 7px; align-items: center; font-size: 14px; }
   #dashes .bar { width: 52px; height: 9px; border-width: 1px; } #dashes b { background: #8fd3e8; transition: none; }
   #growth { position: absolute; left: 50%; bottom: 26px; width: 300px; margin-left: -150px; display: flex; align-items: center; gap: 10px; }
   #growth .bar { flex: 1; height: 9px; border-width: 1px; }
   #growth .badge { width: 34px; height: 42px; font-size: 15px; padding-top: 3px; }
-  #levelUp { position: absolute; left: 0; right: 0; bottom: 84px; text-align: center; font-size: 26px; color: var(--yolk); opacity: 0; }
-  #ammo { position: absolute; right: 32px; bottom: 24px; text-align: right; }
-  #ammo .big { font-size: 60px; } #ammo small { font-size: 22px; opacity: .8; }
-  #perks { position: absolute; left: 32px; bottom: 148px; display: flex; flex-wrap: wrap; gap: 6px; width: 250px; }
+  #toast { position: absolute; left: 0; right: 0; bottom: 84px; text-align: center; font-size: 26px; color: var(--yolk); opacity: 0; }
+  #ammo { right: 24px; width: 214px; text-align: right; }
+  #ammo .big { font-size: 52px; } #ammo small { font-size: 18px; opacity: .8; }
+  #ammo .bar { height: 11px; margin-top: 5px; } .shells { background: #fff3dc !important; transition: none !important; }
+  #perks { position: absolute; left: 24px; bottom: 172px; display: flex; flex-wrap: wrap; gap: 6px; width: 250px; }
   #perks span { background: #1a0d0ab8; border-radius: 9px; padding: 3px 8px; font-size: 17px; }
   #perks b { font-size: 14px; color: var(--yolk); }
   #banner { position: absolute; top: 25%; left: 0; right: 0; text-align: center; font-size: clamp(40px, 7vw, 92px); opacity: 0; color: var(--yolk); text-shadow: 0 5px 0 #5c120d, 0 10px 24px #000a; }
@@ -84,8 +93,10 @@
   .screen > p { margin: 14px 0 26px; font-size: 18px; }
   dl { display: grid; grid-template-columns: auto max-content auto 1fr; gap: 7px 14px; margin-top: 28px; font-size: 15px; text-align: left; }
   dt { color: var(--yolk); white-space: nowrap; } dd { margin: 0; }
+  #prefs { display: grid; grid-template-columns: auto 200px; gap: 10px 18px; margin-top: 26px; align-items: center; text-align: left; } #prefs input { accent-color: var(--yolk); }
   .plain { margin-top: 24px; padding: 10px 18px; background: none; font-size: 18px; text-decoration: underline; text-underline-offset: 5px; }
   .plain:hover { color: var(--yolk); }
+  @media (prefers-reduced-motion: reduce) { .low .big { animation: none; } }
   @media (max-width: 1080px) { #menu { flex-direction: column; justify-content: flex-start; align-items: center; background: #1a0808a6; } #intro { width: min(520px, 100%); } }
   button { font: inherit; color: inherit; cursor: pointer; border: 0; }
   button:focus-visible { outline: 4px solid #fff; outline-offset: 4px; }
@@ -114,13 +125,14 @@
   <div id="cross"><i></i><i></i><i></i><i></i></div>
   <svg id="marker" viewBox="0 0 30 30"><path d="M3 3l7 7M27 3l-7 7M3 27l7-7M27 27l-7-7"/></svg>
   <div id="from"></div>
-  <div id="wave"><div class="big" id="waveNo"></div><div id="left"></div><div id="boss" hidden>Rooster King<div class="bar"><b id="bossBar"></b></div></div></div>
+  <div id="wave"><div class="big" id="waveNo"></div><div id="left"></div><div id="sight"><svg viewBox="0 0 48 30" aria-hidden="true"><g id="lids"><path d="M2 15Q24 -9 46 15Q24 39 2 15Z"/><circle cx="24" cy="15" r="7.5"/></g></svg><span id="seen"></span></div><div id="boss" hidden>Rooster King<div class="bar"><b id="bossBar"></b></div></div></div>
+  <canvas id="radar" width="400" height="400"></canvas>
   <div id="banner" class="big" role="status"></div>
   <div id="perks"></div>
   <div id="life"><span class="big" id="hp"></span> <small id="maxHp"></small><div class="bar"><b id="hpBar"></b></div><div id="dashes">Dash <div class="bar"><b id="dash1"></b></div><div class="bar"><b id="dash2"></b></div></div></div>
-  <div id="levelUp" class="big" role="status"></div>
+  <div id="toast" class="big" role="status"></div>
   <div id="growth"><span class="badge" id="hudLevel"></span><div class="bar"><b class="xp" id="hudXp"></b></div></div>
-  <div id="ammo"><span class="big" id="mag"></span> <small id="magSize"></small></div>
+  <div id="ammo"><span class="big" id="mag"></span> <small id="magSize"></small><div class="bar"><b class="shells" id="magBar"></b></div></div>
 </div>
 <main id="menu" class="screen">
   <section id="intro">
@@ -128,11 +140,11 @@
     <p>The flock went bad. Hold the yard, take a powerup after every wave, and come back stronger.</p>
     <button class="go" id="start">Start fighting</button>
     <div id="rank"><span class="badge" id="level" aria-label="Level"></span><div><div class="bar"><b class="xp" id="xpBar"></b></div><small><span id="xpText"></span><span id="best"></span></small></div></div>
-    <div class="slot"><dl id="controls"><dt>WASD</dt><dd>Move</dd><dt>Left click</dt><dd>Fire</dd><dt>Space</dt><dd>Jump, hold to hop</dd><dt>Right click or Q</dt><dd>Dash</dd><dt>C</dt><dd>Slide</dd><dt>R</dt><dd>Reload</dd></dl></div>
+    <div class="slot"><dl id="controls"><dt>WASD</dt><dd>Move</dd><dt>Left click</dt><dd>Fire</dd><dt>Space</dt><dd>Jump, hold to hop</dd><dt>Right click or Q</dt><dd>Dash</dd><dt>C</dt><dd>Crouch, or slide</dd><dt>R</dt><dd>Reload</dd></dl></div>
   </section>
   <section id="nests"><h2>Nest boxes</h2><p id="eggsLeft"></p><div id="boxes"></div></section>
 </main>
-<section id="pause" class="screen" hidden><h2>Paused</h2><p>The rotten ones are waiting.</p><button class="go" id="resume">Back to the yard</button><button class="plain" id="quit">End run and go home</button><div class="slot"></div></section>
+<section id="pause" class="screen" hidden><h2>Paused</h2><p>The rotten ones are waiting.</p><button class="go" id="resume">Back to the yard</button><button class="plain" id="quit">End run and go home</button><div id="prefs"><label for="aim">Mouse speed</label><input type="range" id="aim" min="0.2" max="3" step="0.05"><label for="volume">Volume</label><input type="range" id="volume" min="0" max="1" step="0.05"></div><div class="slot"></div></section>
 <section id="upgrade" class="screen" hidden><h2>Wave cleared</h2><p>Pick one powerup. It lasts the whole run and stacks.</p><div id="cards"></div></section>
 <section id="dead" class="screen" hidden><h2>You got plucked</h2><p id="result"></p><button class="go" id="again">Fight again</button><button class="plain" id="spend"></button></section>
 <script type="module" src="/src/main.js"></script>

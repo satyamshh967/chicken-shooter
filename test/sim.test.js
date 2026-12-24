@@ -103,3 +103,69 @@ test('slides and jumps keep their speed, but nothing passes the limit', () => {
   assert.ok(Math.abs(run({ vx: 11, vz: 0, grounded: false }, ahead, 1) - 11) < 1e-9);
   assert.ok(run({ vx: 26, vz: 0, grounded: false }, { x: 0, z: 1 }, 2) <= 7 * 1.7 + 1e-9);
 });
+
+const bale = { x: 0, z: 0, hx: 3, hz: 0.6, top: 1.2 };
+const yard = (extra = {}) => ({ night: 0, boxes: [], corn: [], reach: S.flowField(S.blockedCells(extra.boxes ?? []), 0, 20), ...extra });
+const chicken = (o = {}) => ({ x: 0, y: 0, z: -8, yaw: 0, scale: 1, ...S.newMind({ x: 0, z: 0 }), ...o });
+const player = (o = {}) => ({ x: 0, y: 0, z: 1.5, eye: 1.45, crouched: false, ...o });
+const low = { eye: 0.75, crouched: true };
+
+test('chickens see what is in front of them, not what is behind', () => {
+  assert.ok(S.visibility(chicken(), player(), yard()) > 0.5);
+  assert.equal(S.visibility(chicken({ yaw: Math.PI }), player(), yard()), 0);
+  assert.ok(S.visibility(chicken({ yaw: Math.PI, z: -1 }), player(), yard()) > 0, 'but notices you right behind it');
+});
+
+test('crouching behind a bale hides you, standing up does not', () => {
+  const env = yard({ boxes: [bale] });
+  assert.ok(S.visibility(chicken(), player(), env) > 0);
+  assert.equal(S.visibility(chicken(), player(low), env), 0);
+});
+
+test('corn hides you, and night shortens their sight', () => {
+  const corn = [{ x: 0, z: 0, hx: 5, hz: 3 }];
+  assert.equal(S.cornBetween({ x: 0, z: -8 }, { x: 0, z: 8 }, corn), 6);
+  assert.equal(S.cornBetween({ x: 9, z: -8 }, { x: 9, z: 8 }, corn), 0);
+  assert.equal(S.visibility(chicken(), player(), yard({ corn })), 0);
+  assert.ok(S.visibility(chicken({ z: 0 }), player(low), yard({ corn })) > 0, 'but not from one that bumps into you');
+  assert.ok(S.visibility(chicken({ z: -20 }), player(), yard()) > 0);
+  assert.equal(S.visibility(chicken({ z: -20 }), player(), yard({ night: 1 })), 0);
+});
+
+test('a chase: spots you, loses you behind cover, checks where you were, then searches', () => {
+  const env = yard(), e = chicken(), p = player();
+  let spotted = 0;
+  for (let i = 0; i < 60; i++) spotted += S.think(e, p, env, 1 / 60).spotted;
+  assert.equal(spotted, 1);
+  assert.ok(e.hunt);
+  const gone = player({ x: 30, z: 30 }), blind = { ...env, night: 1 };
+  e.goal = e.last = { x: 0, z: 1.5 }; e.lost = 1;
+  S.think(e, gone, blind, 1 / 60);
+  assert.deepEqual(e.goal, { x: 0, z: 1.5 }, 'heads for the last place it saw you, not where you are');
+  assert.ok(e.hunt);
+  Object.assign(e, { x: 0, z: 1 });
+  S.think(e, gone, blind, 1 / 60);
+  assert.equal(e.hunt, false);
+  for (let i = 0; i < 180; i++) S.think(e, gone, blind, 1 / 60);
+  assert.ok(Math.hypot(e.goal.x, e.goal.z - 1.5) <= 8.01, 'searches close to that spot');
+});
+
+test('noise draws them over without telling them where you are for good', () => {
+  const e = chicken();
+  S.hear(e, { x: 5, z: 5 });
+  assert.deepEqual([e.hunt, e.goal], [false, { x: 5, z: 5 }]);
+  assert.ok(S.pace(e) < 1);
+});
+
+test('day turns to night and back', () => {
+  assert.deepEqual([S.nightAt(0.25), S.nightAt(0.75)], [0, 1]);
+  let t = 0.2, days = 0, seconds = 0;
+  while (days < 1) { const next = S.passTime(t, 0.1); days += (next - t + 1) % 1; t = next; seconds += 0.1; }
+  assert.ok(seconds > 200 && seconds < 300, `one full day takes ${seconds}s`);
+});
+
+test('a wide body does not take a line that clips a corner', () => {
+  const crate = [{ x: 0, z: 0, hx: 0.7, hz: 0.7, top: 1.4 }], b = { x: -5, y: 0, z: 0.9 };
+  assert.ok(S.clearWalk({ ...b, r: 0.1 }, 10, 0, crate));
+  assert.ok(!S.clearWalk({ ...b, r: 0.8 }, 10, 0, crate));
+});

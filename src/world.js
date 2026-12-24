@@ -1,14 +1,19 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARENA } from './sim.js';
+import { ARENA, smooth, nightAt } from './sim.js';
 import { tint, at } from './models.js';
 
-const SUN = new THREE.Vector3(-0.62, 0.4, 0.5).normalize();
+const LAND = ARENA + 12; // half-size of the detailed ground, past the fence
+// Three moods, blended by the height of the sun.
+const mood = (day, dusk, night) => ({ day: new THREE.Color(day), dusk: new THREE.Color(dusk), night: new THREE.Color(night) });
+const FOG = mood(0x9fb8d0, 0xb8705a, 0x0b1226), SKYLIGHT = mood(0xbcd4ff, 0x8fa6d8, 0x5f7fd0);
+const sky3 = { uSun: { value: new THREE.Vector3() }, uMoon: { value: new THREE.Vector3() }, uDay: { value: 1 }, uDusk: { value: 0 }, uNight: { value: 0 } };
 const rand = (a, b) => a + Math.random() * (b - a);
 const wind = { value: 0 };
 
+const lattice = Float32Array.from({ length: 4096 }, Math.random);
 function noise(x, z) {
-  const h = (i, j) => { const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return s - Math.floor(s); };
+  const h = (i, j) => lattice[((j & 63) << 6) | (i & 63)];
   const i = Math.floor(x), j = Math.floor(z), u = x - i, v = z - j;
   const a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v);
   return (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) + (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b;
@@ -58,6 +63,18 @@ const corrugated = () => texture(256, (g, s) => {
   for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(120,60,25,${rand(0.05, 0.3)})`; g.fillRect(rand(0, s), rand(0, s), rand(2, 9), rand(20, 90)); }
 });
 
+const stones = () => texture(512, (g, s) => {
+  g.fillStyle = '#4a443e';
+  g.fillRect(0, 0, s, s);
+  for (let row = 0; row < 6; row++) for (let x = rand(-60, 0); x < s; ) {
+    const w = rand(55, 125), v = rand(120, 185), h = s / 6;
+    g.fillStyle = `rgb(${v},${v * 0.97},${v * 0.92})`;
+    g.beginPath(); g.roundRect(x + 3, row * h + 3, w - 6, h - 6, 16); g.fill();
+    for (let k = 0; k < 26; k++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '40,36,30' : '235,230,220'},.16)`; g.fillRect(x + rand(6, w - 14), row * h + rand(6, h - 14), rand(2, 9), rand(2, 7)); }
+    x += w;
+  }
+});
+
 function sway(material, amount) {
   material.onBeforeCompile = (s) => {
     s.uniforms.uWind = wind;
@@ -73,25 +90,39 @@ function sway(material, amount) {
 
 function sky() {
   return new THREE.Mesh(new THREE.SphereGeometry(400, 48, 24), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, uniforms: { uSun: { value: SUN }, uWind: wind },
+    side: THREE.BackSide, depthWrite: false, uniforms: { ...sky3, uWind: wind },
     vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: `varying vec3 vD; uniform vec3 uSun; uniform float uWind;
+    fragmentShader: `varying vec3 vD; uniform vec3 uSun, uMoon; uniform float uWind, uDay, uDusk, uNight;
       float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
         return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
       float fbm(vec2 p){ float a = .5, r = 0.; for (int i = 0; i < 5; i++) { r += a * n(p); p = p * 2.03 + 7.1; a *= .5; } return r; }
       void main(){
         vec3 d = normalize(vD); float y = max(d.y, 0.), s = max(dot(d, uSun), 0.);
-        vec3 c = mix(vec3(1.0, .46, .2), vec3(.6, .3, .33), smoothstep(0., .2, y));
-        c = mix(c, vec3(.06, .16, .34), smoothstep(.08, .6, y));
-        c += vec3(1., .5, .16) * (pow(s, 6.) * .55 + pow(s, 60.) * 1.1) + vec3(1., .8, .5) * smoothstep(.9988, .9994, s) * 9.;
+        vec3 dusk = mix(vec3(1.0, .46, .2), vec3(.6, .3, .33), smoothstep(0., .2, y));
+        dusk = mix(dusk, vec3(.06, .16, .34), smoothstep(.08, .6, y));
+        vec3 day = mix(vec3(.62, .74, .86), vec3(.1, .27, .62), smoothstep(0., .65, y));
+        vec3 dark = mix(vec3(.022, .034, .075), vec3(.004, .008, .026), smoothstep(0., .6, y));
+        vec3 c = mix(mix(dark, day, uDay), dusk, uDusk);
+        float up = 1. - uNight, m0 = max(dot(d, uMoon), 0.);
+        c += up * (mix(vec3(1., .5, .16), vec3(.5, .45, .35), uDay * (1. - uDusk)) * (pow(s, 6.) * .5 + pow(s, 60.) * 1.1) + vec3(1., .8, .5) * smoothstep(.9988, .9994, s) * 9.);
+        if (uNight > .01 && d.y > 0.) {
+          vec2 q = d.xz / (d.y + .35) * 58.; vec2 id = floor(q); float r = h(id);
+          vec2 at = fract(q) - .5 - (vec2(h(id + 3.1), h(id + 7.7)) - .5) * .6;
+          c += uNight * smoothstep(.1, .0, length(at)) * step(.93, r) * (.4 + 1.6 * h(id + 1.7)) * (.7 + .3 * sin(uWind * 3. + r * 90.)) * smoothstep(0., .25, d.y);
+          float disc = smoothstep(.99885, .9990, m0);
+          c = mix(c, vec3(1.5, 1.6, 1.8) * (.72 + .4 * n(d.xy * 46.)), disc * uNight);
+          c += uNight * vec3(.3, .4, .7) * (pow(m0, 40.) * .25 + pow(m0, 500.) * .5);
+        }
         if (d.y > .01) {
           vec2 p = d.xz / (d.y + .14) * 1.9 + uWind * .006;
           float m = smoothstep(.44, .72, fbm(p)) * smoothstep(.01, .16, d.y);
           float lit = clamp(fbm(p) - fbm(p + uSun.xz * .22) + .45, 0., 1.);
-          c = mix(c, mix(vec3(.34, .17, .25), vec3(1.5, .72, .38), lit) * (.75 + s * .7), m * .88);
+          vec3 puff = mix(mix(vec3(.02, .028, .055), vec3(.09, .11, .19), lit), mix(vec3(.5, .56, .66), vec3(1.15, 1.12, 1.06), lit), uDay);
+          puff = mix(puff, mix(vec3(.34, .17, .25), vec3(1.5, .72, .38), lit) * (.75 + s * .7), uDusk);
+          c = mix(c, puff, m * .88);
         }
-        if (d.y < 0.) c = mix(c, vec3(.13, .1, .05), smoothstep(0., -.08, d.y));
+        if (d.y < 0.) c = mix(c, vec3(.13, .1, .05) * (.12 + .88 * up), smoothstep(0., -.08, d.y));
         gl_FragColor = vec4(c, 1.);
       }`,
   }));
@@ -114,7 +145,7 @@ export function buildWorld(scene, renderer) {
   };
   const solid = (x, z, w, d, top) => boxes.push({ x, z, hx: w / 2, hz: d / 2, top });
 
-  const plankMap = planks(), strawMap = straw(), tinMap = corrugated();
+  const plankMap = planks(), strawMap = straw(), tinMap = corrugated(), stoneMap = stones();
   const wood = (color) => new THREE.MeshStandardMaterial({ color, map: plankMap, bumpMap: plankMap, bumpScale: 2.5, roughness: 0.85 });
   const red = wood(0xc4362a), white = wood(0xf3e8d4), brown = wood(0x9a6b42), grey = wood(0x8d8074);
   const hay = new THREE.MeshStandardMaterial({ map: strawMap, bumpMap: strawMap, bumpScale: 4, roughness: 1 });
@@ -124,7 +155,7 @@ export function buildWorld(scene, renderer) {
   const rubber = new THREE.MeshStandardMaterial({ color: 0x17151a, roughness: 0.92 });
   const yellow = new THREE.MeshStandardMaterial({ color: 0xe8a31c, roughness: 0.5 });
   const steel = new THREE.MeshStandardMaterial({ color: 0x5c6167, metalness: 0.9, roughness: 0.45 });
-  const lamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffb45a).multiplyScalar(3) });
+  const lamp = new THREE.MeshBasicMaterial();
   const dark = new THREE.MeshStandardMaterial({ color: 0x120c0a, roughness: 1 });
 
   // Barn
@@ -215,6 +246,71 @@ export function buildWorld(scene, renderer) {
     solid(x, z, 1.7, 2.4, 2.4);
   }
 
+  // Low stone walls: chest height, so crouching behind one hides you
+  const stone = new THREE.MeshStandardMaterial({ color: 0xb5aca0, map: stoneMap, bumpMap: stoneMap, bumpScale: 5, roughness: 0.95 });
+  const wall = (x, z, len, turn = false) => {
+    const [w, d] = turn ? [0.7, len] : [len, 0.7];
+    put(slab(w, 1.1, d, 2.4), stone, [x, 0.55, z]);
+    put(slab(w + 0.14, 0.16, d + 0.14, 2.4), stone, [x, 1.16, z]);
+    solid(x, z, w, d, 1.24);
+  };
+  wall(-20, 23, 8); wall(21, 29, 8); wall(-29, -30, 8, true); wall(26, -24, 7, true); wall(1, 28, 8); wall(-9, -38, 9); wall(9, -37, 8, true);
+  wall(29, 9, 8, true); wall(-29, 17, 7); wall(-28, -4, 8, true); wall(17, -44, 8); wall(-20, 44, 7, true); wall(26, 44, 8); wall(46, 8, 5);
+
+  // Hay maze in the east
+  bale(35, -10); bale(37.4, -10); bale(35, -10, 1); bale(44, -9, 0, true); bale(44, -6.6, 0, true); bale(44, -7.8, 1, true);
+  bale(39, -5.5); bale(41.4, -5.5); bale(35, -3, 0, true); bale(35, -0.6, 0, true); bale(35, -1.8, 1, true); bale(40, 0); bale(42.4, 0); bale(42.4, 0, 1); bale(38.5, 4, 0, true);
+  // Odd cover in the outer yard
+  bale(-26, 31); bale(-23.6, 31); bale(-24.8, 31, 1); bale(-12, -45, 0, true); bale(-44, 20); bale(20, -36, 0, true); bale(-44, -22); bale(-41.6, -22);
+  crate(30, -30); crate(31.4, -30); crate(30, -30, 1); crate(-32, -44); crate(28, 37); crate(-30, 47); crate(4, -45); crate(5.4, -45);
+  for (const [x, z] of [[22, -47], [-44, 27], [31, 47], [-2, -34]]) {
+    put(new THREE.CylinderGeometry(1.3, 1.3, 1.7, 32), hay, [x, 1.3, z], [0, 0, Math.PI / 2]);
+    solid(x, z, 1.7, 2.4, 2.4);
+  }
+
+  // Farmhouse
+  put(slab(11, 4.6, 8), white, [38, 2.6, -37]);
+  put(slab(11.3, 0.6, 8.3), stone, [38, 0.3, -37]);
+  const attic = new THREE.ExtrudeGeometry(new THREE.Shape([[-4, 0], [0, 3.2], [4, 0]].map((p) => new THREE.Vector2(...p))), { depth: 11, bevelEnabled: false });
+  put(attic, white, [32.5, 4.9, -37], [0, Math.PI / 2, 0]);
+  for (const s of [-1, 1]) put(slab(12.2, 0.2, 5.7), roof, [38, 6.45, -37 + s * 2.2], [s * 0.675, 0, 0]);
+  put(slab(1, 2.6, 1), stone, [41.5, 7.8, -38.4]);
+  put(slab(1.3, 2.5, 0.14), brown, [38, 1.75, -32.95]);
+  for (const x of [34.4, 41.6]) {
+    put(slab(1.5, 1.5, 0.1), lamp, [x, 2.8, -32.97]);
+    for (const o of [-0.78, 0, 0.78]) put(slab(0.12, 1.7, 0.12), brown, [x + o, 2.8, -32.92]);
+    for (const o of [-0.8, 0, 0.8]) put(slab(1.7, 0.12, 0.12), brown, [x, 2.8 + o, -32.92]);
+  }
+  put(slab(11, 0.16, 2.4), roof, [38, 3.95, -31.9], [0.16, 0, 0]);
+  for (const x of [32.9, 36.3, 39.7, 43.1]) { put(slab(0.18, 3.7, 0.18), grey, [x, 1.85, -30.95]); solid(x, -30.95, 0.25, 0.25, 3.7); }
+  solid(38, -37, 11.2, 8.2, 8);
+
+  // Orchard
+  const leaves = [], tree = (out, x, z, h, hue, size = 1) => {
+    out.push(tint(new THREE.CylinderGeometry(0.3 * size, 0.55 * size, h, 7), 0x3b2a20, at([x, h / 2, z])));
+    for (let k = 0; k < 34; k++) {
+      const g = new THREE.IcosahedronGeometry(rand(0.6, 1.35) * size, 1), p = g.attributes.position, q = rand(0, 9);
+      for (let v = 0; v < p.count; v++) { const f = 0.5 + noise(p.getX(v) * 1.6 + q, p.getY(v) * 1.6 + p.getZ(v)); p.setXYZ(v, p.getX(v) * f, p.getY(v) * f, p.getZ(v) * f); }
+      out.push(tint(g, new THREE.Color().setHSL(hue + rand(-0.02, 0.02), 0.7, rand(0.14, 0.34)), at([x, h + 0.8 * size, z]).multiply(at(new THREE.Vector3().randomDirection().multiplyScalar(rand(1, 2.9) * size).toArray()))));
+    }
+  };
+  for (const z of [35, 40.5, 46]) for (const x of [-12, -5, 2, 9]) {
+    const a = x + rand(-0.7, 0.7), b = z + rand(-0.7, 0.7);
+    tree(leaves, a, b, 3.1, rand(0.02, 0.2), 0.8);
+    solid(a, b, 0.8, 0.8, 3);
+  }
+
+  // Lanterns: a warm pool of light at each place worth finding in the dark
+  const lights = [[0, 5.4, -17.4], [-4, 3.4, 2]].map((p) => new THREE.PointLight(0xffa850, 0, 24, 1.5).translateX(p[0]).translateY(p[1]).translateZ(p[2]));
+  for (const [x, z] of [[-31, -14], [33, -26], [32, 5], [-1.5, 38], [-27, 38]]) {
+    put(slab(0.18, 3.4, 0.18), grey, [x, 1.7, z]);
+    put(new THREE.BoxGeometry(0.3, 0.42, 0.3), lamp, [x, 3.5, z]);
+    put(new THREE.ConeGeometry(0.34, 0.24, 4), rubber, [x, 3.83, z], [0, Math.PI / 4, 0]);
+    solid(x, z, 0.3, 0.3, 3.8);
+    lights.push(new THREE.PointLight(0xffa850, 0, 24, 1.5).translateX(x).translateY(3.2).translateZ(z + 0.5));
+  }
+  scene.add(...lights);
+
   // Fence, lamp posts and the string lights between them
   for (let i = -ARENA; i <= ARENA; i += 3) for (const s of [-1, 1]) {
     const e = s * (ARENA + 0.5);
@@ -234,7 +330,8 @@ export function buildWorld(scene, renderer) {
     for (const p of wire.getSpacedPoints(12).slice(1, -1)) put(new THREE.SphereGeometry(0.09, 10, 8), lamp, [p.x, p.y - 0.1, p.z]);
   });
 
-  // Windmill beyond the fence
+  // Windmill
+  for (const x of [-38, -36]) for (const z of [-34, -32]) solid(x, z, 0.35, 0.35, 12);
   for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) put(slab(0.22, 15, 0.22), grey, [-37 + x * 0.9, 7.4, -33 + z * 0.9], [-z * 0.055, 0, x * 0.055]);
   for (let y = 2; y < 14; y += 3) put(slab(2.4 - y * 0.1, 0.14, 2.4 - y * 0.1), grey, [-37, y, -33]);
   const blades = new THREE.Group();
@@ -256,10 +353,10 @@ export function buildWorld(scene, renderer) {
   }
 
   // Ground
-  const map = texture(1024, (g, s) => {
+  const map = texture(2048, (g, s) => {
     const img = g.createImageData(s, s);
     for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) {
-      const x = (i / s) * 80 - 40, z = (j / s) * 80 - 40, d = dirt(x, z), n = noise(x * 0.3, z * 0.3), f = 0.72 + noise(x * 3, z * 3) * 0.3 + Math.random() * 0.14;
+      const x = (i / s - 0.5) * LAND * 2, z = (j / s - 0.5) * LAND * 2, d = dirt(x, z), n = noise(x * 0.3, z * 0.3), f = 0.72 + noise(x * 3, z * 3) * 0.3 + Math.random() * 0.14;
       const k = (j * s + i) * 4;
       img.data[k] = (d * 158 + (1 - d) * (88 + n * 38)) * f;
       img.data[k + 1] = (d * 112 + (1 - d) * (92 + n * 14)) * f;
@@ -269,18 +366,38 @@ export function buildWorld(scene, renderer) {
     g.putImageData(img, 0, 0);
   });
   const grit = texture(256, (g, s) => { for (let i = 0; i < 9000; i++) { const v = rand(60, 200); g.fillStyle = `rgba(${v},${v},${v},.5)`; g.fillRect(rand(0, s), rand(0, s), rand(1, 4), rand(1, 4)); } });
-  grit.repeat.set(26, 26);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map, bumpMap: grit, bumpScale: 1.6, roughness: 0.97 }));
+  grit.repeat.set(40, 40);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(LAND * 2, LAND * 2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map, bumpMap: grit, bumpScale: 1.6, roughness: 0.97 }));
   const far = new THREE.Mesh(new THREE.CircleGeometry(380, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x4d4a24, roughness: 1 }));
   far.position.y = -0.06;
   ground.receiveShadow = far.receiveShadow = true;
   scene.add(ground, far);
 
-  const scatter = (geo, mat, count, place) => {
-    const mesh = new THREE.InstancedMesh(geo, mat, count);
-    for (let i = 0; i < count; i++) { const p = place(); mesh.setMatrixAt(i, at([p.x, 0, p.z], [p.s, p.s * rand(0.75, 1.3), p.s], [0, rand(0, 6.3), 0])); }
-    mesh.receiveShadow = true;
-    scene.add(mesh);
+  const pond = { x: -37, z: 38, r: 8 };
+  const shore = new THREE.CircleGeometry(pond.r, 40), edge = shore.attributes.position;
+  for (let i = 1; i < edge.count; i++) { const a = Math.atan2(edge.getY(i), edge.getX(i)), k = 0.88 + 0.09 * Math.sin(a * 3) + 0.05 * Math.sin(a * 5 + 1); edge.setXY(i, edge.getX(i) * k, edge.getY(i) * k); }
+  const water = new THREE.Mesh(shore.rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x1d3a3c, roughness: 0.06, metalness: 0.35 }));
+  water.position.set(pond.x, 0.02, pond.z);
+  water.receiveShadow = true;
+  scene.add(water);
+
+  // Instances split into tiles, so only the ones in view are drawn.
+  const tiled = [];
+  const scatter = (geo, mat, count, reach, place) => {
+    const tiles = new Map();
+    for (let i = 0; i < count; i++) {
+      const p = place(i), key = `${Math.floor(p.x / 18)},${Math.floor(p.z / 18)}`;
+      if (!tiles.has(key)) tiles.set(key, []);
+      tiles.get(key).push(at([p.x, 0, p.z], [p.s, p.s * rand(0.75, 1.3), p.s], [0, rand(0, 6.3), 0]));
+    }
+    for (const list of tiles.values()) {
+      const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+      list.forEach((m, i) => mesh.setMatrixAt(i, m));
+      mesh.receiveShadow = true;
+      mesh.computeBoundingSphere();
+      scene.add(mesh);
+      tiled.push({ mesh, reach });
+    }
   };
   const blade = [];
   for (let i = 0; i < 7; i++) {
@@ -300,10 +417,10 @@ export function buildWorld(scene, renderer) {
   }
   const leafy = () => new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.9 });
   const inside = (x, z) => boxes.some((q) => Math.abs(x - q.x) < q.hx && Math.abs(z - q.z) < q.hz);
-  scatter(mergeGeometries(blade), sway(leafy(), 0.16), 26000, () => {
+  scatter(mergeGeometries(blade), sway(leafy(), 0.16), 62000, 60, () => {
     for (;;) {
-      const x = rand(-34, 34), z = rand(-34, 34);
-      if (dirt(x, z) < Math.random() * 0.6 && !inside(x, z)) return { x, z, s: rand(0.55, 1.15) };
+      const x = rand(-54, 54), z = rand(-54, 54);
+      if (dirt(x, z) < Math.random() * 0.6 && !inside(x, z) && Math.hypot(x - pond.x, z - pond.z) > pond.r - 0.6) return { x, z, s: rand(0.55, 1.15) };
     }
   });
 
@@ -314,48 +431,80 @@ export function buildWorld(scene, renderer) {
     g.computeVertexNormals();
     stalk.push(tint(g, new THREE.Color().setHSL(0.17 + (i % 3) * 0.02, 0.5, 0.24), at([0, 0.5 + i * 0.3, 0], 1, [0.5, i * 2.4, 0])));
   }
-  scatter(mergeGeometries(stalk), sway(leafy(), 0.03), 2600, () => {
+  // Standing corn inside the fence hides whoever is in it; more grows outside.
+  const corn = [{ x: -41, z: -1, hx: 7, hz: 11 }, { x: 40, z: 25, hx: 7, hz: 10 }, { x: -22, z: -41, hx: 7, hz: 5 }], rows = [];
+  for (const c of corn) for (let x = c.x - c.hx; x <= c.x + c.hx; x += 0.8) for (let z = c.z - c.hz; z <= c.z + c.hz; z += 0.55) rows.push({ x: x + rand(-0.12, 0.12), z: z + rand(-0.12, 0.12), s: rand(0.85, 1.1) });
+  scatter(mergeGeometries(stalk), sway(leafy(), 0.03), rows.length + 3600, 140, (i) => {
+    if (i < rows.length) return rows[i];
     for (;;) {
-      const x = rand(-45, 45), z = rand(-45, 45);
-      if (Math.max(Math.abs(x), Math.abs(z)) > ARENA + 1.6 && Math.hypot(x + 37, z + 33) > 3) return { x, z, s: rand(0.85, 1.15) };
+      const x = rand(-LAND, LAND), z = rand(-LAND, LAND);
+      if (Math.max(Math.abs(x), Math.abs(z)) > ARENA + 1.6) return { x, z, s: rand(0.85, 1.15) };
     }
   });
 
   // Autumn trees and hills on the horizon
   const far3d = [];
-  for (let i = 0; i < 26; i++) {
-    const a = (i / 26) * Math.PI * 2 + rand(-0.1, 0.1), r = rand(52, 78), x = Math.cos(a) * r, z = Math.sin(a) * r, h = rand(5, 8);
-    far3d.push(tint(new THREE.CylinderGeometry(0.3, 0.6, h, 7), 0x3b2a20, at([x, h / 2, z])));
-    const hue = rand(0.03, 0.11);
-    for (let k = 0; k < 34; k++) {
-      const g = new THREE.IcosahedronGeometry(rand(0.6, 1.35), 1), p = g.attributes.position, q = rand(0, 9);
-      for (let v = 0; v < p.count; v++) { const f = 0.5 + noise(p.getX(v) * 1.6 + q, p.getY(v) * 1.6 + p.getZ(v)); p.setXYZ(v, p.getX(v) * f, p.getY(v) * f, p.getZ(v) * f); }
-      far3d.push(tint(g, new THREE.Color().setHSL(hue + rand(-0.02, 0.02), 0.7, rand(0.14, 0.34)), at([x, h + 0.8, z]).multiply(at(new THREE.Vector3().randomDirection().multiplyScalar(rand(1, 2.9)).toArray()))));
-    }
+  for (let i = 0; i < 34; i++) {
+    const a = (i / 34) * Math.PI * 2 + rand(-0.08, 0.08), r = rand(80, 110);
+    tree(far3d, Math.cos(a) * r, Math.sin(a) * r, rand(6, 9), rand(0.03, 0.11), 1.25);
   }
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2 + rand(-0.2, 0.2), r = rand(190, 270);
     far3d.push(tint(new THREE.SphereGeometry(1, 24, 12), i % 2 ? 0x3f3a2a : 0x4a3a30, at([Math.cos(a) * r, -6, Math.sin(a) * r], [rand(70, 120), rand(18, 42), rand(50, 90)])));
   }
-  scene.add(new THREE.Mesh(mergeGeometries(far3d.map((g) => (g.index ? g.toNonIndexed() : g))), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })));
+  const scenery = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+  const orchard = new THREE.Mesh(mergeGeometries(leaves), scenery);
+  orchard.castShadow = orchard.receiveShadow = true;
+  scene.add(new THREE.Mesh(mergeGeometries(far3d), scenery), orchard);
 
-  // Light: the sky lights the scene, the sun shapes it.
-  const dome = sky();
-  const skyScene = new THREE.Scene().add(dome);
+  // Light: the sky lights the scene, and one lamp in the sky is the sun by day and the moon by night.
+  const dome = sky(), skyScene = new THREE.Scene().add(new THREE.Mesh(dome.geometry, dome.material));
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(skyScene, 0.02, 0.1, 1000).texture;
-  scene.environmentIntensity = 0.85;
-  pmrem.dispose();
-  scene.add(dome);
-  scene.fog = new THREE.FogExp2(0xb8705a, 0.0062);
-  const sun = new THREE.DirectionalLight(0xffc078, 4.2);
-  sun.position.copy(SUN).multiplyScalar(70);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(4096, 4096);
-  Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 140 });
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.04;
-  scene.add(sun, new THREE.HemisphereLight(0x8fa6d8, 0x5a4428, 0.55));
+  let baked = null;
+  function bake() {
+    const old = baked;
+    baked = pmrem.fromScene(skyScene, 0.02, 0.1, 1000, { size: 64 });
+    scene.environment = baked.texture;
+    old?.dispose();
+  }
+  const lampLight = new THREE.DirectionalLight(), fill = new THREE.HemisphereLight(0xffffff, 0x5a4428);
+  lampLight.castShadow = true;
+  lampLight.shadow.mapSize.set(4096, 4096);
+  Object.assign(lampLight.shadow.camera, { left: -72, right: 72, top: 72, bottom: -72, near: 1, far: 260 });
+  lampLight.shadow.bias = -0.0004;
+  lampLight.shadow.normalBias = 0.06;
+  scene.fog = new THREE.FogExp2(0xffffff, 0.0055);
+  scene.add(dome, lampLight, fill);
 
-  return { boxes, update(dt) { wind.value += dt; blades.rotation.z -= dt * 0.7; } };
+  const blend = (out, m, day, dusk) => out.copy(m.night).lerp(m.day, day).lerp(m.dusk, dusk);
+  const LOW = new THREE.Color(0xff9a4a), HIGH = new THREE.Color(0xfff0d8), MOON = new THREE.Color(0x9db8ff);
+  let bakeIn = 0;
+  function setTime(t) {
+    const a = t * Math.PI * 2, height = Math.sin(a), night = nightAt(t);
+    const day = smooth(-0.05, 0.4, height), dusk = 1 - smooth(0.12, 0.62, Math.abs(height - 0.1));
+    sky3.uSun.value.set(Math.cos(a), height, 0.5).normalize();
+    sky3.uMoon.value.set(-Math.cos(a), -height, 0.5).normalize();
+    sky3.uDay.value = day; sky3.uDusk.value = dusk; sky3.uNight.value = night;
+    const sunUp = height > -0.02; // both lights are at zero when they trade places
+    lampLight.position.copy(sunUp ? sky3.uSun.value : sky3.uMoon.value).multiplyScalar(130);
+    lampLight.intensity = sunUp ? (4.2 - 1.5 * day * (1 - dusk)) * smooth(-0.02, 0.22, height) : 1.5 * smooth(-0.02, -0.25, height);
+    if (sunUp) lampLight.color.copy(LOW).lerp(HIGH, smooth(0.1, 0.7, height)); else lampLight.color.copy(MOON);
+    blend(fill.color, SKYLIGHT, day, dusk);
+    fill.intensity = 0.55 + night * 0.35;
+    blend(scene.fog.color, FOG, day, dusk);
+    scene.environmentIntensity = 0.85 - 0.35 * day * (1 - dusk) + night * 2.2;
+    lamp.color.set(0xffb45a).multiplyScalar(1.2 + 1.8 * Math.max(night, dusk));
+    for (const l of lights) l.intensity = 60 * night + 12 * dusk;
+  }
+
+  return {
+    boxes, corn, pond,
+    update(dt, t, camera) {
+      wind.value += dt;
+      blades.rotation.z -= dt * 0.7;
+      setTime(t);
+      if ((bakeIn -= dt) <= 0) { bake(); bakeIn = 1; }
+      for (const { mesh, reach } of tiled) mesh.visible = mesh.boundingSphere.center.distanceTo(camera.position) < reach;
+    },
+  };
 }

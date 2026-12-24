@@ -5,7 +5,7 @@ import * as sim from './sim.js';
 import { makeChicken, makeBlaster, SKIN, FLASH } from './models.js';
 import { buildWorld } from './world.js';
 import { makeFx } from './fx.js';
-import { sfx, unlock } from './audio.js';
+import { sfx, unlock, setVolume } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = THREE.MathUtils.clamp;
@@ -27,8 +27,33 @@ scene.add(camera);
 const world = buildWorld(scene, renderer);
 const fx = makeFx(scene);
 const grid = sim.blockedCells(world.boxes);
+const reach = sim.flowField(grid, 0, 13); // everywhere a chicken can walk to
+const env = { night: 0, boxes: world.boxes, corn: world.corn, reach };
+// Paths to a spot never change, so the recent ones are kept.
+const paths = new Map();
+function pathTo(at) {
+  const key = sim.cellAt(at.x, at.z);
+  if (!paths.has(key)) {
+    if (paths.size > 80) paths.delete(paths.keys().next().value);
+    paths.set(key, sim.flowField(grid, at.x, at.z));
+  }
+  return paths.get(key);
+}
+// Signs above their heads: a question mark while they wonder, an exclamation mark when they spot you.
+const sign = (text, color) => {
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = c.height = 128;
+  Object.assign(g, { font: '110px Impact, sans-serif', textAlign: 'center', textBaseline: 'middle', lineWidth: 14, strokeStyle: '#1a0808', fillStyle: color, lineJoin: 'round' });
+  g.strokeText(text, 64, 68);
+  g.fillText(text, 64, 68);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.SpriteMaterial({ map, fog: false });
+};
+const WONDER = sign('?', '#ffc62e'), ALARM = sign('!', '#ff4a30');
 const gun = makeBlaster();
 gun.root.visible = false;
+gun.root.traverse((o) => { o.frustumCulled = false; }); // always on screen
 gun.root.scale.setScalar(0.8);
 camera.add(gun.root);
 
@@ -56,11 +81,11 @@ function store() {
   try { localStorage.coopSave = JSON.stringify(save); } catch { /* storage blocked: progress lasts until the tab closes */ }
 }
 
-const P = { r: 0.45, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, slide: 0, dash: 0, eye: EYE };
-const v = new THREE.Vector3(), dir = new THREE.Vector3(), eye = new THREE.Vector3();
+const P = { r: 0.45, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, slide: 0, dash: 0, eye: EYE, crouched: false };
+const v = new THREE.Vector3(), eye = new THREE.Vector3();
 const keys = new Set();
 let mode, stats, stacks, wave, kills, runXp, queue, spawnIn, clearIn, offers;
-let enemies = [], eggs = [], rots = [], field, fieldIn = 0;
+let enemies = [], eggs = [], rots = [], day = 0.3, dark = false;
 let ammo, reloading, cool, firing = false, heat = 0, kick = 0, shake = 0, jumps = 0, bob = 0, swayX = 0, swayY = 0, time = 0;
 let wantJump = 0, wantSlide = false, air = 0, charges = 0, lean = 0;
 
@@ -96,6 +121,7 @@ function startRun() {
   stats = sim.baseStats(); stacks = {}; wave = 0; kills = 0; runXp = 0;
   for (const n of sim.NESTS) for (let i = 0; i < save.ranks[n.id]; i++) n.apply(stats);
   Object.assign(P, { x: 0, y: 0, z: 13, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, hp: stats.maxHp, slide: 0, dash: 0, eye: EYE });
+  day = 0.3; dark = false;
   charges = sim.DASH.charges; lean = heat = kick = shake = 0;
   ammo = stats.mag; reloading = cool = 0;
   drawPerks();
@@ -144,6 +170,14 @@ function die() {
 }
 
 // ---------- Input ----------
+const prefs = { aim: 1, volume: 0.6 };
+try { Object.assign(prefs, JSON.parse(localStorage.coopPrefs)); } catch { /* none saved yet, or storage blocked */ }
+for (const id of ['aim', 'volume']) {
+  $(id).value = prefs[id];
+  const apply = () => { prefs[id] = +$(id).value; setVolume(prefs.volume); }; // the slider keeps the value in range
+  apply();
+  $(id).oninput = () => { apply(); try { localStorage.coopPrefs = JSON.stringify(prefs); } catch { /* storage blocked */ } };
+}
 $('start').onclick = $('again').onclick = startRun;
 $('resume').onclick = lock;
 $('quit').onclick = $('spend').onclick = goHome;
@@ -180,8 +214,8 @@ addEventListener('mouseup', (e) => { if (e.button === 0) firing = false; });
 addEventListener('mousemove', (e) => {
   lookX = (e.clientX / innerWidth) * 2 - 1; lookY = (e.clientY / innerHeight) * 2 - 1;
   if (mode !== 'play' || !document.pointerLockElement) return;
-  P.yaw -= e.movementX * 0.0021;
-  P.pitch = clamp(P.pitch - e.movementY * 0.0021, -1.5, 1.5);
+  P.yaw -= e.movementX * 0.0021 * prefs.aim;
+  P.pitch = clamp(P.pitch - e.movementY * 0.0021 * prefs.aim, -1.5, 1.5);
   swayX = clamp(swayX + e.movementX * 0.0004, -0.05, 0.05);
   swayY = clamp(swayY + e.movementY * 0.0004, -0.04, 0.04);
 });
@@ -257,8 +291,11 @@ function gainXp(n) {
   if (level === before) return;
   P.hp = Math.min(stats.maxHp, P.hp + 20);
   sfx.level();
-  $('levelUp').textContent = `Level ${level}! You earned a golden egg`;
-  $('levelUp').animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none', offset: 0.08 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], 3200);
+  toast(`Level ${level}! You earned a golden egg`);
+}
+function toast(text) {
+  $('toast').textContent = text;
+  $('toast').animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none', offset: 0.08 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], 3200);
 }
 const numbers = Array.from({ length: 40 }, () => Object.assign(document.createElement('div'), { className: 'num' }));
 document.body.append(...numbers);
@@ -268,21 +305,66 @@ function number(at, amount, kind) {
   const el = numbers.shift(), x = (v.x / 2 + 0.5) * innerWidth + rand(-34, 34), y = (0.5 - v.y / 2) * innerHeight - 12;
   numbers.push(el);
   el.textContent = Math.round(amount);
-  el.style.color = ['#fff8e6', '#ffc62e', '#ff5a3c'][kind];
-  el.style.fontSize = [19, 26, 30][kind] + 'px';
+  el.style.color = ['#fff8e6', '#ffc62e', '#ff5a3c', '#8fe3ff'][kind];
+  el.style.fontSize = [19, 26, 30, 30][kind] + 'px';
   el.animate([{ opacity: 1, transform: `translate(${x}px,${y}px) scale(1.5)` }, { opacity: 1, transform: `translate(${x}px,${y - 26}px)`, offset: 0.3 }, { opacity: 0, transform: `translate(${x}px,${y - 62}px)` }], 650);
 }
 function drawHud() {
   show('hp', Math.ceil(P.hp)); show('maxHp', `/ ${stats.maxHp}`);
   fill('hpBar', P.hp / stats.maxHp);
-  show('mag', reloading > 0 ? '...' : ammo); show('magSize', `/ ${stats.mag}`);
+  $('life').classList.toggle('low', P.hp < stats.maxHp * 0.3);
+  show('mag', ammo); show('magSize', reloading > 0 ? 'Reloading' : `/ ${stats.mag}`);
+  fill('magBar', reloading > 0 ? 1 - reloading / stats.reload : ammo / stats.mag);
   const alive = enemies.filter((e) => !e.dead);
   show('waveNo', `Wave ${wave}`); show('left', `${queue.length + alive.length} left`);
+  const hunters = alive.filter((e) => e.hunt), wary = Math.max(0, ...alive.map((e) => e.alert));
+  const [state, open] = hunters.some((e) => e.lost < 0.9) ? ['Hunted', 1] : hunters.length ? ['They lost you', 0.6] : wary > 0.1 ? ['Noticed', 0.25 + wary * 0.6] : ['Hidden', 0.08];
+  show('seen', state);
+  $('sight').dataset.state = state;
+  $('lids').style.transform = `scaleY(${open})`;
+  drawRadar(alive);
   const boss = alive.find((e) => e.type === 'boss');
   $('boss').hidden = !boss;
   if (boss) fill('bossBar', boss.hp / boss.maxHp);
   fill('dash1', charges); fill('dash2', charges - 1);
   $('cross').style.setProperty('--gap', `${5 + heat * 16 + Math.hypot(P.vx, P.vz) * 0.6}px`);
+}
+
+const radar = $('radar').getContext('2d');
+const SPAN = 34; // metres from the middle of the radar to its rim
+function drawRadar(alive) {
+  const g = radar, few = queue.length + alive.length <= 5;
+  g.setTransform(2, 0, 0, 2, 200, 200);
+  g.clearRect(-100, -100, 200, 200);
+  g.save();
+  g.beginPath(); g.arc(0, 0, 82, 0, 7); g.clip();
+  g.fillStyle = dark ? '#141c30e6' : '#4b4a22e6';
+  g.fillRect(-100, -100, 200, 200);
+  g.rotate(P.yaw); g.scale(82 / SPAN, 82 / SPAN); g.translate(-P.x, -P.z);
+  g.fillStyle = '#3f86a0'; g.beginPath(); g.arc(world.pond.x, world.pond.z, world.pond.r * 0.9, 0, 7); g.fill();
+  g.fillStyle = '#a8a13a99'; for (const c of world.corn) g.fillRect(c.x - c.hx, c.z - c.hz, c.hx * 2, c.hz * 2);
+  g.fillStyle = '#e0cda4'; for (const b of world.boxes) g.fillRect(b.x - b.hx, b.z - b.hz, b.hx * 2, b.hz * 2);
+  g.strokeStyle = '#e0cda4'; g.lineWidth = 0.6; g.strokeRect(-sim.ARENA, -sim.ARENA, sim.ARENA * 2, sim.ARENA * 2);
+  const range = sim.sightRange(env.night), half = Math.acos(sim.SIGHT.cone);
+  for (const e of alive) if (!e.hunt && e.rise <= 0 && Math.hypot(e.x - P.x, e.z - P.z) < SPAN + range) { // where they are looking
+    const a = Math.PI / 2 - e.yaw - e.glance, cone = g.createRadialGradient(e.x, e.z, 0, e.x, e.z, range);
+    cone.addColorStop(0, e.alert > 0.1 ? '#ffc62ecc' : '#f8e9c899'); cone.addColorStop(1, '#f8e9c800');
+    g.fillStyle = cone; g.beginPath(); g.moveTo(e.x, e.z); g.arc(e.x, e.z, range, a - half, a + half); g.fill();
+  }
+  for (const e of alive) {
+    const dx = e.x - P.x, dz = e.z - P.z, d = Math.hypot(dx, dz) || 1, k = few ? Math.min(1, (SPAN - 1.5) / d) : 1; // the last few stay on the rim, so you can find them
+    g.fillStyle = e.hunt ? '#ff4a30' : e.alert > 0.1 ? '#ffc62e' : '#a9e23c';
+    g.beginPath(); g.arc(P.x + dx * k, P.z + dz * k, 0.9 + e.scale * 0.5, 0, 7); g.fill();
+  }
+  g.restore();
+  g.fillStyle = '#fff'; g.beginPath(); g.moveTo(0, -7); g.lineTo(5, 6); g.lineTo(0, 3); g.lineTo(-5, 6); g.fill();
+  // The rim is a clock: the sun crosses the top half, the moon the bottom half.
+  g.lineWidth = 9;
+  g.strokeStyle = '#e8a93a'; g.beginPath(); g.arc(0, 0, 88, Math.PI, 0); g.stroke();
+  g.strokeStyle = '#27396e'; g.beginPath(); g.arc(0, 0, 88, 0, Math.PI); g.stroke();
+  const a = Math.PI * (1 + day * 2);
+  g.fillStyle = day < 0.5 ? '#fff3b8' : '#dfe8ff'; g.strokeStyle = '#1a0808'; g.lineWidth = 2;
+  g.beginPath(); g.arc(Math.cos(a) * 88, Math.sin(a) * 88, 8, 0, 7); g.fill(); g.stroke();
 }
 
 // ---------- Player ----------
@@ -311,6 +393,7 @@ function fire() {
   fx.glow.emit(muzzle, 3, 0xffa040, { speed: 1.2, size: 0.1, life: 0.09, spread: 0.02 });
   fx.flash(muzzle, 9, 0xffb060);
   sfx.shoot();
+  for (const e of enemies) if (!e.dead && !e.hunt && Math.hypot(e.x - P.x, e.z - P.z) < 26) sim.hear(e, sim.nearby(P, 4, reach));
 }
 function hurtPlayer(amount, from) {
   if (mode !== 'play' || P.dash > 0) return; // a dash dodges everything
@@ -346,8 +429,10 @@ function updatePlayer(dt) {
     P.slide = 0.7; wantSlide = false;
     sfx.slide();
   }
+  P.crouched = keys.has('KeyC') && P.grounded && P.slide <= 0;
+  if (P.crouched) wantSlide = false;
   if (P.slide > 0 && Math.random() < dt * 40) fx.goo.emit(P, 1, 0x7a5535, { speed: 1.6, up: 1.6, size: 0.05, spread: 0.6, life: 0.5 });
-  if (P.dash > 0) { P.dash -= dt; P.vy = 0; } else sim.drive(P, wished(), stats.speed, dt);
+  if (P.dash > 0) { P.dash -= dt; P.vy = 0; } else sim.drive(P, wished(), stats.speed * (P.crouched ? 0.5 : 1), dt);
   const falling = P.vy;
   sim.moveBody(P, world.boxes, dt);
   if (P.grounded) {
@@ -373,7 +458,7 @@ function updateCamera(dt) {
   kick *= Math.exp(-dt * 13);
   swayX *= Math.exp(-dt * 9); swayY *= Math.exp(-dt * 9);
   const j = calm ? 0 : shake * shake;
-  P.eye += ((P.slide > 0 ? 0.8 : EYE) - P.eye) * ease(12, dt);
+  P.eye += ((P.slide > 0 ? 0.8 : P.crouched ? 0.75 : EYE) - P.eye) * ease(12, dt);
   const side = P.vx * Math.cos(P.yaw) - P.vz * Math.sin(P.yaw), fast = Math.max(0, Math.hypot(P.vx, P.vz) - stats.speed);
   lean += ((calm ? 0 : clamp(-side * 0.003, -0.04, 0.04) + (P.slide > 0 ? 0.05 : 0)) - lean) * ease(9, dt);
   camera.fov += (75 + (calm ? 0 : Math.min(13, fast * 1.7)) - camera.fov) * ease(10, dt);
@@ -392,12 +477,17 @@ function updateCamera(dt) {
 function spawn(type) {
   const spec = sim.ENEMIES[type], bird = makeChicken(type);
   let x, z, tries = 0;
-  do { x = rand(-28, 28); z = rand(-28, 28); }
-  while (++tries < 200 && (Math.hypot(x - P.x, z - P.z) < 14 || sim.distanceAt(field, x, z) === 65535 || grid[Math.floor(z + 30) * 60 + Math.floor(x + 30)]));
+  const edge = sim.ARENA - 2;
+  do { x = rand(-edge, edge); z = rand(-edge, edge); }
+  while (++tries < 300 && (Math.abs(Math.hypot(x - P.x, z - P.z) - 30) > 12 || sim.distanceAt(reach, x, z) === 65535));
+  const mark = new THREE.Sprite(WONDER);
+  mark.position.y = 2.15;
+  mark.scale.setScalar(0.6);
+  bird.root.add(mark);
   bird.root.scale.setScalar(spec.scale);
   scene.add(bird.root);
   const hp = spec.hp * sim.hpScale(wave);
-  enemies.push({ ...bird, ...spec, type, x, y: 0, z, vx: 0, vy: 0, vz: 0, r: Math.min(0.45 * spec.scale, 0.8), hp, maxHp: hp, speed: spec.speed * rand(0.9, 1.1), rise: 1, wait: rand(0.2, 1), windup: 0, step: rand(0, 6), flash: 0, dead: 0, yaw: Math.atan2(P.x - x, P.z - z), talk: rand(1, 8) });
+  enemies.push({ ...bird, ...spec, ...sim.newMind(sim.nearby(P, 12, reach)), mark, shout: 0, side: rand(-1, 1), type, x, y: 0, z, vx: 0, vy: 0, vz: 0, r: Math.min(0.45 * spec.scale, 0.8), hp, maxHp: hp, speed: spec.speed * rand(0.9, 1.1), rise: 1, wait: rand(0.2, 1), windup: 0, step: rand(0, 6), flash: 0, dead: 0, yaw: Math.atan2(P.x - x, P.z - z), talk: rand(1, 8) });
   bird.root.position.set(x, -9, z);
 }
 const headOf = (e, out) => e.head.localToWorld(out.set(0, e.headY, 0.14));
@@ -405,11 +495,13 @@ const headOf = (e, out) => e.head.localToWorld(out.set(0, e.headY, 0.14));
 function hurtEnemy(e, amount, kind, at) {
   e.hp -= amount;
   e.flash = 0.07;
+  sim.provoke(e, P);
   number(at, amount, kind);
   if (e.hp > 0) return;
   kills++;
   gainXp(e.xp);
   e.dead = 0.001;
+  e.mark.visible = false;
   e.spin = rand(-1, 1) > 0 ? 1 : -1;
   P.hp = Math.min(stats.maxHp, P.hp + stats.lifesteal);
   v.set(e.x, e.y + 0.9 * e.scale, e.z);
@@ -448,12 +540,17 @@ function updateEnemy(e, dt) {
     return;
   }
 
-  eye.set(e.x, e.y + 1.1 * e.scale, e.z);
-  dir.set(dx, P.y + 1 - eye.y, dz);
-  const far = dir.length();
-  const sees = !sim.hitWorld(eye, dir.divideScalar(far), far, world.boxes);
-  const near = dist < e.reach && Math.abs(dy) < 1.5 * e.scale;
-  const shoots = e.range && !near && sees && dist < e.range;
+  const { seen, spotted } = sim.think(e, P, env, dt);
+  if (spotted) { // call the others over
+    e.shout = 1.3;
+    sfx.alarm(pan(e), Math.sqrt(e.scale));
+    for (const o of enemies) if (o !== e && !o.dead && Math.hypot(o.x - e.x, o.z - e.z) < 16) sim.hear(o, P);
+  }
+  e.shout -= dt;
+  e.mark.visible = e.shout > 0 || (!e.hunt && e.alert > 0.1);
+  e.mark.material = e.shout > 0 ? ALARM : WONDER;
+  const near = e.hunt && e.lost < 0.5 && dist < e.reach && Math.abs(dy) < 1.5 * e.scale;
+  const shoots = e.range && !near && e.hunt && seen && dist < e.range;
 
   e.wait -= dt;
   if (e.windup > 0) {
@@ -474,10 +571,18 @@ function updateEnemy(e, dt) {
     e.throwing = !near;
   }
 
-  // Walk straight when the way is clear, otherwise follow the field around cover.
-  const way = (sees && dist < 14) || dist < 2 ? null : sim.steer(field, e.x, e.z);
-  let wx = way ? way.x : dx / dist, wz = way ? way.z : dz / dist;
-  const hold = e.windup > 0 || near || (shoots && dist < e.range * 0.7);
+  let ax = e.goal.x - e.x, az = e.goal.z - e.z;
+  const open = Math.hypot(ax, az) < 30 && sim.clearWalk(e, ax, az, world.boxes);
+  if (open && e.hunt && seen) { // cut off a running player, and come in from the side so a pack surrounds instead of queueing
+    const lead = Math.min(dist / e.speed, 0.8) * 0.6, wide = dist > 5 ? Math.min(5, dist * 0.35) * e.side : 0;
+    const sx = dx + P.vx * lead - (dz / dist) * wide, sz = dz + P.vz * lead + (dx / dist) * wide;
+    if (sim.clearWalk(e, sx, sz, world.boxes)) { ax = sx; az = sz; }
+  }
+  // Walk straight when nothing is in the way, otherwise follow the path around it.
+  const far = Math.hypot(ax, az) || 1e-3, direct = { x: ax / far, z: az / far };
+  const way = (!open && sim.steer(pathTo(e.goal), e.x, e.z)) || direct;
+  let wx = way.x, wz = way.z;
+  const hold = e.windup > 0 || near || (shoots && dist < e.range * 0.7) || (!e.hunt && far < 1.5);
   if (hold) wx = wz = 0;
   for (const o of enemies) {
     if (o === e || o.dead) continue;
@@ -485,16 +590,19 @@ function updateEnemy(e, dt) {
     if (d < gap && d > 1e-3) { const push = ((gap - d) / gap) * 2.2; wx += (ox / d) * push; wz += (oz / d) * push; }
   }
   const k = ease(8, dt);
-  e.vx += (wx * e.speed - e.vx) * k;
-  e.vz += (wz * e.speed - e.vz) * k;
-  if (e.grounded && dy > 0.9 && dist < 4) { e.vy = Math.sqrt(2 * sim.GRAVITY * (dy + 0.7)); sfx.jump(); } // no safe perch for the player
+  const top = e.speed * sim.pace(e);
+  e.vx += (wx * top - e.vx) * k;
+  e.vz += (wz * top - e.vz) * k;
+  if (e.hunt && e.grounded && dy > 0.9 && dist < 4) { e.vy = Math.sqrt(2 * sim.GRAVITY * (dy + 0.7)); sfx.jump(); } // no safe perch for the player
   sim.moveBody(e, world.boxes, dt);
   const gx = e.x - P.x, gz = e.z - P.z, gone = Math.hypot(gx, gz) || 1, gap = 0.45 + 0.8 * e.scale;
   if (gone < gap && Math.abs(dy) < 1.5 * e.scale) { e.x += gx * (gap / gone - 1); e.z += gz * (gap / gone - 1); } // a crowd must not push one inside the camera
 
-  const face = hold || sees ? Math.atan2(dx, dz) : Math.atan2(e.vx, e.vz);
-  e.yaw += Math.atan2(Math.sin(face - e.yaw), Math.cos(face - e.yaw)) * ease(9, dt);
   const speed = Math.hypot(e.vx, e.vz);
+  const face = e.hunt && (seen || near) ? Math.atan2(dx, dz) : speed > 0.4 ? Math.atan2(e.vx, e.vz) : e.yaw;
+  e.yaw += Math.atan2(Math.sin(face - e.yaw), Math.cos(face - e.yaw)) * ease(e.hunt ? 9 : 5, dt);
+  e.glance += ((e.hunt ? 0 : Math.sin(time * 1.3 + e.side * 9) * 0.75) - e.glance) * ease(6, dt); // looks around while searching
+  e.head.rotation.y = e.glance;
   e.step += (dt * speed * 3.1) / e.scale;
   const stride = Math.min(1, speed / 2), swing = Math.sin(e.step) * 0.85 * stride;
   root.position.set(e.x, e.y + Math.abs(Math.cos(e.step)) * 0.07 * stride * e.scale, e.z);
@@ -547,10 +655,10 @@ function updateEggs(dt) {
     o.set(g.x, g.y, g.z); d.set(g.dx, g.dy, g.dz);
     const wall = sim.hitWorld(o, d, len, world.boxes);
     for (let hit; (hit = hitEnemy(o, d, wall ? wall.t : len, g.hit)); ) {
-      const { e, t, head } = hit, crit = Math.random() < stats.crit;
+      const { e, t, head } = hit, crit = Math.random() < stats.crit, sneak = !e.hunt; // it had not spotted you: double damage
       at.copy(o).addScaledVector(d, t);
       g.hit.push(e);
-      hurtEnemy(e, stats.damage * (head ? 2 : 1) * (crit ? 2 : 1), head ? 2 : crit ? 1 : 0, at);
+      hurtEnemy(e, stats.damage * (head ? 2 : 1) * (crit ? 2 : 1) * (sneak ? 2 : 1), sneak ? 3 : head ? 2 : crit ? 1 : 0, at);
       $('marker').style.color = e.dead ? '#ff4a30' : '#fff';
       $('marker').animate([{ opacity: 1, transform: `scale(${e.dead ? 1.5 : 1.15})` }, { opacity: 0, transform: 'none' }], e.dead ? 320 : 170);
       sfx.hit(head);
@@ -600,7 +708,13 @@ function updateRots(dt) {
 
 // ---------- Loop ----------
 function step(dt) {
-  if ((fieldIn -= dt) <= 0 || !field) { field = sim.flowField(grid, P.x, P.z); fieldIn = 0.2; }
+  day = sim.passTime(day, dt);
+  env.night = sim.nightAt(day);
+  if (dark !== env.night > 0.5) {
+    dark = !dark;
+    if (dark) sfx.hoot(); else sfx.crow();
+    toast(dark ? 'Night falls. They cannot see as far' : 'Sunrise. They can see further again');
+  }
   updatePlayer(dt);
   updateCamera(dt);
   if (queue.length && (spawnIn -= dt) <= 0 && enemies.filter((e) => !e.dead).length < MAX_ALIVE) {
@@ -643,10 +757,18 @@ function frame() {
       b.root.rotation.z = Math.sin(time * 0.9 + i * 1.3) * 0.05;
     });
   } else if (mode === 'dead') updateCamera(dt);
-  if (mode !== 'pause') { world.update(dt); fx.update(dt, camera, eggs, rots); }
+  if (mode !== 'pause') { world.update(dt, mode === 'menu' ? 0.44 : day, camera); fx.update(dt, camera, eggs, rots); }
   renderer.render(scene, camera);
 }
 goHome();
+// Draw the gun and a sign once behind the home page, so building their shaders does not freeze a fight.
+const warm = new THREE.Sprite(ALARM);
+warm.frustumCulled = false;
+gun.root.add(warm);
+gun.root.visible = true;
+frame();
+gun.root.remove(warm);
+gun.root.visible = false;
 renderer.setAnimationLoop(frame);
 
-if (import.meta.env.DEV) window.coop = { P, step, renderer, camera, scene, get s() { return { mode, wave, kills, ammo, stats, stacks, enemies, eggs, rots, queue, charges, jumps, save }; }, set firing(f) { firing = f; }, set stats(o) { Object.assign(stats, o); }, set wave(n) { wave = n; }, spawn };
+if (import.meta.env.DEV) window.coop = { P, step, renderer, camera, scene, get s() { return { mode, wave, kills, ammo, stats, stacks, enemies, eggs, rots, queue, charges, jumps, save, env, day }; }, set day(t) { day = t; }, set firing(f) { firing = f; }, set stats(o) { Object.assign(stats, o); }, set wave(n) { wave = n; }, spawn };
