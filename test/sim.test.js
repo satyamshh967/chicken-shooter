@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as S from '../src/sim.js';
+import { readSave } from '../src/save.js';
 import { MAPS } from '../src/maps/index.js';
 import { makeKit } from '../src/kit.js';
 import { levelFor, choose, below } from '../src/quality.js';
@@ -81,12 +82,14 @@ test('xp turns into levels, and each level is worth one golden egg', () => {
 
 test('a save survives a round trip, and a damaged or edited one is made safe', () => {
   const save = { xp: 5000, best: 9, wins: 1, ranks: { shells: 2, talons: 0, breakfast: 1, pockets: 0, spurs: 5, bones: 0 } };
-  assert.deepEqual(S.readSave(JSON.stringify(save)), save);
+  const whole = readSave(JSON.stringify(save));
+  for (const k in save) assert.deepEqual(whole[k], save[k]);
+  assert.deepEqual(readSave(JSON.stringify(whole)), whole);
   for (const bad of [undefined, null, '', '{', 'null', '7', '{"xp":"lots","best":-4,"ranks":null}']) {
-    const s = S.readSave(bad);
+    const s = readSave(bad);
     assert.deepEqual([s.xp, s.best, S.eggsLeft(s)], [0, 0, 0], String(bad));
   }
-  const cheat = S.readSave('{"xp":100,"ranks":{"shells":99,"talons":99}}');
+  const cheat = readSave('{"xp":100,"ranks":{"shells":99,"talons":99}}');
   assert.deepEqual([cheat.ranks.shells, cheat.ranks.talons, S.eggsLeft(cheat)], [1, 0, 0]);
 });
 
@@ -188,7 +191,9 @@ test('every powerup works with every gun, and no gun is simply better', () => {
 });
 
 test('coins pays more for a clean kill', () => {
-  assert.deepEqual([S.pay('rotter'), S.pay('rotter', { head: true }), S.pay('rotter', { head: true, sneak: true })], [40, 60, 80]);
+  assert.deepEqual([S.pay('rotter').coins, S.pay('rotter', { head: true }).coins, S.pay('rotter', { head: true, sneak: true }).coins], [40, 50, 75]);
+  const all = S.pay('tank', { head: true, sneak: true, air: true, slide: true, far: true, last: true, triple: true });
+  assert.deepEqual([all.times.toFixed(2), all.words.length], ['5.00', 7]);
 });
 
 test('a thrown egg bounces off a wall, never sinks into one, and comes to rest', () => {

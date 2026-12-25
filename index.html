@@ -50,10 +50,10 @@
   #growth .bar { flex: 1; height: 9px; border-width: 1px; }
   #growth .badge { width: 34px; height: 42px; font-size: 15px; padding-top: 3px; }
   #toast { position: absolute; left: 0; right: 0; bottom: 84px; text-align: center; font-size: 26px; color: var(--yolk); opacity: 0; }
-  #ammo { right: 24px; width: 214px; text-align: right; }
+  #ammo { right: 24px; width: 214px; text-align: right; white-space: nowrap; }
   #ammo .big { font-size: 52px; } #ammo small { font-size: 18px; opacity: .8; }
   #ammo .bar { height: 11px; margin-top: 5px; } .shells { background: #fff3dc !important; transition: none !important; }
-  #ammo #coins { float: left; font: 17px "Bowlby One", Impact, sans-serif; color: var(--yolk); } #coins::after { content: " coins"; font-size: 12px; }
+  #ammo #coins { float: left; font: 17px/1 "Bowlby One", Impact, sans-serif; color: var(--yolk); } #coins::after { content: " coins"; font-size: 12px; }
   #gunName { display: block; font-size: 15px; } #bag { position: absolute; right: 0; bottom: calc(100% + 12px); padding: 3px 10px; border-radius: 5px; background: #1a0d0ab8; font-size: 16px; white-space: nowrap; }
   #bag i { font-style: normal; opacity: .65; } #bag b { color: var(--yolk); margin-right: 8px; } #bag b:last-child { margin: 0; }
   .bar.tin { height: 7px; margin-top: 4px; border: 0; background: none; } .tin b { background: linear-gradient(#dfe6ea, #8b969d); border-radius: 3px; }
@@ -66,27 +66,64 @@
   #use i { width: 38px; height: 38px; border-radius: 50%; background: conic-gradient(var(--yolk) var(--done), #1a0d0ac4 0); mask: radial-gradient(circle, #0000 11px, #000 12px); }
   #feed { position: absolute; left: calc(50% + 90px); top: calc(50% + 34px); display: flex; flex-direction: column; font-size: 16px; line-height: 1.35; } #feed div { opacity: 0; } #feed b { color: var(--yolk); }
   .num small { font-size: .62em; }
+  #boosts { position: absolute; left: 50%; bottom: 128px; translate: -50%; display: flex; gap: 12px; } #boosts span { width: 56px; height: 56px; display: grid; place-items: center; font-size: 25px; border-radius: 50%; background: radial-gradient(circle, #24120a 21px, #0000 22px), conic-gradient(var(--yolk) var(--left), #1a0d0ac4 0); }
   #perks { position: absolute; left: 24px; bottom: 172px; display: flex; flex-wrap: wrap; gap: 6px; width: 250px; }
   #perks span { background: #1a0d0ab8; border-radius: 9px; padding: 3px 8px; font-size: 17px; }
   #perks b { font-size: 14px; color: var(--yolk); }
   #banner { position: absolute; top: 25%; left: 0; right: 0; text-align: center; font-size: clamp(40px, 7vw, 92px); opacity: 0; color: var(--yolk); text-shadow: 0 5px 0 #5c120d, 0 10px 24px #000a; }
 
   .screen { position: fixed; inset: 0; display: flex; flex-direction: column; padding: clamp(20px, 5vh, 60px) clamp(20px, 6vw, 90px); overflow: auto; }
-  #menu { flex-direction: row; justify-content: space-between; align-items: safe center; gap: 40px; padding-block: 24px; background: linear-gradient(90deg, #1a0808d9 0%, #1a080873 26%, #0000 44%); }
-  #intro { width: 440px; flex-shrink: 0; }
-  #menu h1 { font-size: clamp(64px, min(8.6vw, 17vh), 136px); line-height: .84; color: var(--cream); text-shadow: 0 7px 0 var(--red), 0 18px 40px #000b; }
-  #intro > p { margin: 22px 0; font-size: 19px; }
-  #rank { display: flex; align-items: center; gap: 16px; margin-top: 30px; }
-  #rank > div { flex: 1; } #rank .bar { margin-bottom: 5px; }
-  #rank small { display: flex; justify-content: space-between; font-size: 15px; }
+  /* Home: a signpost on the left, our bird in the middle, one board on the right. */
+  #menu { display: grid; grid-template: auto 1fr / 300px minmax(0, 640px); justify-content: space-between; gap: 14px 40px; padding: 22px clamp(20px, 5vw, 90px); overflow: clip; background: linear-gradient(90deg, #1a0808d9 0%, #1a080873 22%, #0000 38%); }
+  #top { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; }
+  #menu h1 { font-size: clamp(52px, min(7vw, 13.5vh), 112px); line-height: .86; color: var(--cream); text-shadow: 0 6px 0 var(--red), 0 16px 36px #000b; }
+  #intro { align-self: center; } #tip { margin-top: 18px; font-size: 16px; }
+  #rank { display: flex; align-items: center; gap: 14px; width: 300px; } #rank > div { flex: 1; } #rank .bar { height: 12px; margin-bottom: 4px; } #rank .badge { width: 46px; height: 57px; font-size: 20px; }
+  #rank small { display: flex; justify-content: space-between; font-size: 14px; }
+  #wallet { font-size: 26px; color: var(--yolk); text-shadow: 0 3px 0 #5c120d, 0 6px 16px #000; }
   .bar .xp { background: var(--yolk); }
+  #intro .go { position: relative; z-index: 1; width: 262px; margin-top: 26px; font-size: 32px; }
+  #post { position: relative; display: grid; justify-items: start; gap: 9px; margin-top: 22px; }
+  #post::before { content: ""; position: absolute; left: 30px; top: -40px; bottom: -90vh; width: 20px; background: linear-gradient(90deg, #2c170c, #7a4a28 45%, #2c170c); }
+  #post button { position: relative; width: 236px; padding: 11px 34px 12px 18px; text-align: left; font: 18px/1.1 "Bowlby One", Impact, sans-serif; background: repeating-linear-gradient(2deg, #0000 0 7px, #0000001f 7px 8px), #8a5530; clip-path: polygon(0 0, calc(100% - 19px) 0, 100% 50%, calc(100% - 19px) 100%, 0 100%); transition: translate .12s; }
+  #post button:nth-child(even) { rotate: -1.4deg; } #post button:nth-child(odd) { rotate: .8deg; }
+  #post button:hover { translate: 8px; } #post [aria-current] { translate: 14px; background-color: var(--yolk); color: var(--ink); } #post button:focus-visible { outline-offset: -7px; }
+  #post i { position: absolute; right: 26px; top: 50%; translate: 0 -50%; min-width: 22px; padding: 4px 5px; border-radius: 50% / 60% 60% 40% 40%; background: var(--yolk); color: var(--ink); font-size: 13px; font-style: normal; text-align: center; } #post i:empty { display: none; } #post [aria-current] i { background: #fff3c4; }
+  #panel { min-height: 0; overflow: auto; align-self: center; max-height: 100%; scrollbar-color: #6b3d20 #0000; }
+  /* Every board is timber with the white trim of the barn. */
+  #panel > section { margin-left: auto; padding: 20px; border: 8px solid #e9dcc2; background: repeating-linear-gradient(90deg, #0000 0 64px, #1d0e08 64px 67px), linear-gradient(#5a3420, #3a2012); box-shadow: inset 0 0 50px #1a0a0599; }
+  #panel h2 { margin: 0; font-size: 28px; color: var(--cream); text-shadow: 0 3px 0 #0007; } #records h2 + *, #settings h2 + *, #quests h2 + * { margin-top: 14px; } #records table + h2 { margin-top: 22px; }
+  #quests { width: 320px; } #settings { width: 420px; } #settings dl { grid-template-columns: auto 1fr; }
+  .tag { padding: 4px 12px; white-space: nowrap; font-size: 13px; color: var(--ink); background: #f0deb2; border-radius: 3px 3px 9px 9px; box-shadow: 0 2px 5px #0009; }
+  /* A quest is a paper note, pinned to the wall. */
+  #notes { display: grid; gap: 14px; } .note { position: relative; padding: 18px 16px 11px; color: var(--ink); background: #f3e3bb; box-shadow: 0 7px 14px #0008; } .note:nth-child(2) { rotate: .7deg; } .note:nth-child(3) { rotate: -.6deg; }
+  .note::before { content: ""; position: absolute; left: 50%; top: 6px; width: 11px; height: 11px; margin-left: -5px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ff9a86, var(--red) 60%); box-shadow: 0 2px 2px #0007; }
+  .note h3 { font: 700 17px/1.25 "Trebuchet MS", "Segoe UI", sans-serif; } .note .bar { height: 10px; margin: 9px 0 5px; border: 0; background: #0002; } .note p { font-size: 14px; } .note .tag { position: absolute; right: 14px; bottom: 34px; background: var(--yolk); border-radius: 3px; }
+  .note .plain { margin: 4px 0 0; padding: 0; font-size: 13px; } .note .plain:hover { color: var(--red); } .plain[aria-disabled=true] { opacity: .5; cursor: default; }
+  #promise { margin-top: 16px; font-size: 14px; }
+  .row { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 13px; }
+  #guns .good { flex: 1; width: auto; padding-bottom: 34px; } #guns .good h3 { padding-bottom: 5px; font-size: 14px; } #guns [aria-pressed=true], .tile[aria-pressed=true] { box-shadow: 0 0 0 3px var(--yolk); } #guns .good .tag { max-width: none; padding-inline: 8px; font-size: 12px; }
+  .tile { position: relative; width: 72px; height: 72px; padding: 9px 12px 15px; border-radius: 4px; background: linear-gradient(#170a06, #3d2212); box-shadow: inset 0 6px 11px #000c, 0 0 0 2px #7a4a28; } .tile svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 2px 2px #0009); } button.tile:hover { background: linear-gradient(#2b150b, #5c3419); } .none { opacity: .55; }
+  .ribbon { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; display: flex; justify-content: center; align-items: center; gap: 4px; border-radius: 0 0 4px 4px; background: var(--c); } .ribbon b { width: 5px; height: 5px; border-radius: 50%; background: var(--ink); }
+  .tile small { position: absolute; right: 4px; top: 2px; font-size: 13px; color: var(--yolk); } .tile em { position: absolute; left: 4px; top: 2px; font-size: 11px; font-style: normal; }
+  #worn .tile { flex: 1; height: 104px; padding: 26px 0 17px; } #worn .tile span { position: absolute; left: 0; right: 0; top: 5px; text-align: center; font-size: 13px; }
+  #ticket { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 13px; padding: 14px 16px; color: var(--ink); background: #ecd9ac; box-shadow: 0 7px 14px #0008; } #ticket h3 { font-size: 18px; } #ticket p { font-size: 14px; } .about { flex: 1; } .about + .about { opacity: .75; } #ticket ul { margin: 6px 0 0; padding-left: 17px; font-size: 15px; line-height: 1.35; }
+  .deeds { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; } .deeds button { padding: 7px 13px 8px; font-size: 14px; border-radius: 5px; color: var(--cream); background: #6b3d20; } .deeds button:hover { background: #8a5530; } .deeds button:first-child { background: var(--red); } .deeds [aria-disabled=true] { opacity: .5; cursor: default; }
+  #stock { margin-top: 13px; font-size: 14px; } #stock + .row { margin-top: 7px; } details { margin-top: 14px; font-size: 14px; } summary { cursor: pointer; }
+  /* Records are kept in a farmer's ledger. */
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; } #odds { margin-top: 8px; } #odds th { font-weight: 600; text-align: left; } #odds td, #odds th + th { text-align: right; }
+  #ledger caption { padding: 16px 16px 16px 48px; text-align: left; color: var(--ink); background: #f3e3bb; }
+  #ledger { color: var(--ink); background: linear-gradient(90deg, #0000 35px, #b3261e66 35px 37px, #0000 37px), #f3e3bb; font-size: 15px; box-shadow: 0 7px 14px #0008; } #ledger td, #ledger th { padding: 5px 16px 5px 8px; text-align: right; border-bottom: 1px solid #7fa0b880; } #ledger tr > :first-child { padding-left: 48px; text-align: left; font-weight: 600; } #ledger td span { opacity: .4; } #ledger td:last-child { font-weight: 700; }
+  #mobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)); gap: 11px; margin-top: 12px; } #mobs figure { padding-bottom: 8px; text-align: center; background: #2a160c; box-shadow: 0 0 0 2px #7a4a28; } #mobs img { display: block; width: 100%; aspect-ratio: 1.6; } #mobs b { display: block; font-size: 15px; color: var(--yolk); } #mobs figcaption { padding: 4px 6px 0; font-size: 12.5px; line-height: 1.3; } .unknown { opacity: .75; } .unknown img { filter: brightness(.4) blur(5px); } #mobs figure { overflow: hidden; }
+  /* After a run. */
+  #dead > p { margin: 12px 0 18px; } #tally { display: grid; grid-template-columns: repeat(3, 172px); gap: 10px; margin: 0; } #tally > div { padding: 9px 12px 8px; text-align: center; background: linear-gradient(#4a2a17e6, #1d0e08e6); border: 3px solid #e9dcc2; border-radius: 4px; } #tally dt { color: inherit; font-size: 14px; } #tally dd { font: 28px/1.2 "Bowlby One", Impact, sans-serif; } #tally small { font-size: 13px; opacity: .8; } .record { border-color: var(--yolk) !important; } .record dd, .record small { color: var(--yolk); opacity: 1 !important; }
+  #haul { margin: 18px 0 24px; } #haul h3 { font-size: 21px; color: var(--yolk); } #haul .row { justify-content: center; } #haul p { margin-top: 8px; font-size: 16px; } #dead .tile { width: 60px; height: 60px; padding: 7px 10px 14px; }
 
   /* Eggs: the level badge, and the upgrade slots in the nest boxes. */
   .badge { display: grid; place-items: center; width: 60px; height: 74px; padding-top: 6px; border-radius: 50% / 60% 60% 40% 40%; color: var(--ink); background: radial-gradient(circle at 36% 30%, #fff3c4, #ffc53a 42%, #c97f0d); box-shadow: 0 6px 12px #0007; font: 27px/1 "Bowlby One", Impact, sans-serif; text-shadow: none; }
 
   /* The upgrade board is a barn wall of nest boxes. */
-  #nests { width: min(520px, 100%); padding: 22px; border: 9px solid #e9dcc2; background: repeating-linear-gradient(90deg, #0000 0 64px, #3f0a07 64px 67px), linear-gradient(#9c281e, #781a12); box-shadow: 0 22px 44px #000a, inset 0 0 60px #2d0604b3; }
-  #nests h2 { font-size: 32px; color: var(--cream); }
+  #panel > #nests { width: 520px; max-width: 100%; background: repeating-linear-gradient(90deg, #0000 0 64px, #3f0a07 64px 67px), linear-gradient(#9c281e, #781a12); }
   #eggsLeft { margin: 8px 0 14px; font-size: 15px; min-height: 2.8em; }
   #boxes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .nest { display: flex; flex-direction: column; text-align: left; border-radius: 4px; overflow: hidden; background: linear-gradient(#170a06, #3d2212); box-shadow: inset 0 9px 16px #000c, 0 0 0 4px #6b3d20; }
@@ -105,20 +142,21 @@
   #pause, #dead, #won, #upgrade { justify-content: safe center; align-items: center; text-align: center; background: #1a0808b8; backdrop-filter: blur(5px); }
   .screen h2 { font-size: clamp(34px, 5vw, 66px); color: var(--yolk); text-shadow: 0 4px 0 #5c120d; }
   .screen > p { margin: 14px 0 26px; font-size: 18px; }
-  dl { display: grid; grid-template-columns: auto max-content auto 1fr; gap: 7px 14px; margin-top: 28px; font-size: 15px; text-align: left; }
+  dl { display: grid; grid-template-columns: auto max-content auto 1fr; gap: 7px 14px; margin-top: 24px; font-size: 15px; text-align: left; }
   dt { color: var(--yolk); white-space: nowrap; } dd { margin: 0; }
-  #prefs { display: grid; grid-template-columns: auto 200px; gap: 10px 18px; margin-top: 26px; align-items: center; text-align: left; } #prefs input { accent-color: var(--yolk); } #prefs select { font: inherit; font-size: 15px; padding: 4px 6px; border-radius: 6px; }
+  #prefs { display: grid; grid-template-columns: auto 200px; gap: 10px 18px; align-items: center; text-align: left; } #prefs input { accent-color: var(--yolk); } #prefs select { font: inherit; font-size: 15px; padding: 4px 6px; border-radius: 6px; }
   #speed { position: fixed; left: 50%; bottom: 4px; transform: translateX(-50%); z-index: 9; padding: 2px 10px; background: #000a; color: #fff; font: 13px monospace; }
   .plain { margin-top: 24px; padding: 10px 18px; background: none; font-size: 18px; text-decoration: underline; text-underline-offset: 5px; }
   .plain:hover { color: var(--yolk); }
   @media (prefers-reduced-motion: reduce) { .low .big { animation: none; } }
-  @media (max-width: 1080px) { #menu { flex-direction: column; justify-content: flex-start; align-items: center; background: #1a0808a6; } #intro { width: min(520px, 100%); } }
+  @media (max-width: 1080px) { #menu { grid-template: auto auto auto / minmax(0, 640px); justify-content: center; overflow: auto; background: #1a0808a6; } #post::before { display: none; } #post { display: flex; flex-wrap: wrap; } #panel { overflow: visible; max-height: none; align-self: start; } #panel > section { margin: 0; } }
   button { font: inherit; color: inherit; cursor: pointer; border: 0; }
   button:focus-visible { outline: 4px solid #fff; outline-offset: 4px; }
   .go { font: 24px/1 "Bowlby One", Impact, sans-serif; background: var(--red); padding: 20px 38px 21px; border-radius: 12px; box-shadow: 0 7px 0 #651009, 0 14px 26px #0008; transition: transform .1s, box-shadow .1s; }
   .go:hover { background: #c93329; } .go:active { transform: translateY(5px); box-shadow: 0 2px 0 #651009; }
 
   /* Powerups are printed feed sacks: stitched top, block type, coloured band. */
+  #reroll { margin-top: 12px; padding: 4px 12px; font-size: 16px; }
   #cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 26px; }
   .sack { position: relative; width: 236px; min-height: 312px; padding: 40px 18px 20px; display: flex; flex-direction: column; align-items: center; color: var(--ink); background: repeating-linear-gradient(0deg, #0000 0 3px, #7a5a2412 3px 4px), repeating-linear-gradient(90deg, #0000 0 3px, #7a5a2412 3px 4px), #ecd9ac; border-radius: 10px 10px 22px 22px; box-shadow: 0 16px 30px #0009, inset 0 0 34px #8f6a2b59; transition: transform .16s cubic-bezier(.2, .8, .3, 1); }
   .sack::before { content: ""; position: absolute; left: 0; right: 0; top: 16px; border-top: 4px dashed var(--red); }
@@ -143,7 +181,7 @@
   .good img { width: 100%; aspect-ratio: 1.6; border-radius: 4px 4px 0 0; }
   .good h3 { font-size: 15px; } .good small { padding: 0 6px; border-radius: 8px; background: var(--yolk); color: var(--ink); }
   .good p { flex: 1; padding: 5px 8px 6px; font-size: 12.5px; line-height: 1.3; }
-  .tag { position: absolute; left: 50%; bottom: 7px; translate: -50%; max-width: 146px; padding: 4px 12px; white-space: nowrap; font-size: 13px; color: var(--ink); background: #f0deb2; border-radius: 3px 3px 9px 9px; box-shadow: 0 2px 5px #0009; }
+  .good .tag { position: absolute; left: 50%; bottom: 7px; translate: -50%; max-width: 146px; }
   .good:not([aria-disabled=true]) .tag { background: var(--yolk); } .good:not([aria-disabled=true]):hover { background: #45260f; }
   .good[aria-disabled=true] { cursor: default; } .good[aria-disabled=true] img, .good[aria-disabled=true] p { opacity: .5; }
   .go:disabled { opacity: .4; cursor: default; }
@@ -170,26 +208,33 @@
   <div id="banner" class="big" role="status"></div>
   <div id="perks"></div>
   <div id="life"><span class="big" id="hp"></span> <small id="maxHp"></small><div class="bar"><b id="hpBar"></b></div><div class="bar tin"><b id="vestBar"></b></div><div id="dashes">Dash <div class="bar"><b id="dash1"></b></div><div class="bar"><b id="dash2"></b></div></div></div>
+  <div id="boosts"><span id="storm" hidden>🥚</span><span id="payday" hidden>💰</span></div>
   <div id="toast" class="big" role="status"></div>
   <div id="growth"><span class="badge" id="hudLevel"></span><div class="bar"><b class="xp" id="hudXp"></b></div></div>
   <div id="ammo"><span id="coins"></span><span id="bag"><i>G</i> 💣 <b id="bombs"></b> <i>F</i> 🌽 <b id="cobs"></b></span><span id="gunName"></span><span class="big" id="mag"></span> <small id="magSize"></small><div class="bar"><b class="shells" id="magBar"></b></div></div>
 </div>
 <main id="menu" class="screen">
+  <header id="top"><div id="rank"><span class="badge" id="level" aria-label="Level"></span><div><div class="bar"><b class="xp" id="xpBar"></b></div><small><span id="xpText"></span><span id="best"></span></small></div></div><span class="big" id="wallet"></span></header>
   <section id="intro">
     <h1>Coop<br>Strike</h1>
-    <p>The flock went bad. Hold the yard, take a powerup after every wave, and come back stronger.</p>
+    <p id="tip">WASD to move, left click to fire, Q to dash. Creep up behind a chicken and press E. All keys are under Settings.</p>
     <button class="go" id="start" disabled>Waking the farm</button>
-    <div id="rank"><span class="badge" id="level" aria-label="Level"></span><div><div class="bar"><b class="xp" id="xpBar"></b></div><small><span id="xpText"></span><span id="best"></span></small></div></div>
-    <div class="slot"><dl id="controls"><dt>WASD</dt><dd>Move</dd><dt>Left click</dt><dd>Fire</dd><dt>Space</dt><dd>Jump, hold to hop</dd><dt>Right click or Q</dt><dd>Dash</dd><dt>C</dt><dd>Crouch, or slide</dd><dt>R</dt><dd>Reload</dd><dt>1 to 4, wheel</dt><dd>Change gun</dd><dt>G and F</dt><dd>Throw bomb, corn</dd><dt>E</dt><dd>Pluck, or hold to open</dd></dl></div>
+    <nav id="post" aria-label="The farm"><button value="quests">Quests<i></i></button><button value="warehouse">Warehouse<i></i></button><button value="nests">Nest boxes<i></i></button><button value="records">Records<i></i></button><button value="settings">Settings<i></i></button></nav>
   </section>
-  <section id="nests"><h2>Nest boxes</h2><p id="eggsLeft"></p><div id="boxes"></div></section>
+  <div id="panel">
+    <section id="quests"><h2>Quests</h2><div id="notes"></div><p id="promise"></p></section>
+    <section id="warehouse" hidden><h2>Warehouse</h2><div id="guns" class="row" role="group" aria-label="The gun you start with"></div><div id="worn" class="row" role="group" aria-label="What you wear"></div><div id="ticket"></div><p id="stock"></p><div id="racks" class="row" role="group" aria-label="Stored gear"></div><details><summary>How likely is good gear?</summary><table id="odds"></table></details></section>
+    <section id="nests" hidden><h2>Nest boxes</h2><p id="eggsLeft"></p><div id="boxes"></div></section>
+    <section id="records" hidden><h2>Records</h2><table id="ledger"></table><h2>Who you have met</h2><div id="mobs"></div></section>
+    <section id="settings" hidden><h2>Settings</h2><div class="slot"><div id="setup"><div id="prefs"><label for="aim">Mouse speed</label><input type="range" id="aim" min="0.2" max="3" step="0.05"><label for="volume">Effects</label><input type="range" id="volume" min="0" max="1" step="0.05"><label for="music">Music</label><input type="range" id="music" min="0" max="1" step="0.05"><label for="quality">Picture</label><select id="quality"><option value="auto">Automatic</option><option value="low">Low, for old computers</option><option value="medium">Medium</option><option value="high">High</option></select></div><dl id="controls"><dt>WASD</dt><dd>Move</dd><dt>Left click</dt><dd>Fire</dd><dt>Space</dt><dd>Jump, hold to hop</dd><dt>Right click or Q</dt><dd>Dash</dd><dt>C</dt><dd>Crouch, or slide</dd><dt>R</dt><dd>Reload</dd><dt>1 to 4, wheel</dt><dd>Change gun</dd><dt>G and F</dt><dd>Throw bomb, corn</dd><dt>E</dt><dd>Pluck, or hold to open</dd></dl></div></div></section>
+  </div>
 </main>
-<section id="pause" class="screen" hidden><h2>Paused</h2><p>The rotten ones are waiting.</p><button class="go" id="resume">Back to the yard</button><button class="plain" id="quit">End run and go home</button><div id="prefs"><label for="aim">Mouse speed</label><input type="range" id="aim" min="0.2" max="3" step="0.05"><label for="volume">Effects</label><input type="range" id="volume" min="0" max="1" step="0.05"><label for="music">Music</label><input type="range" id="music" min="0" max="1" step="0.05"><label for="quality">Picture</label><select id="quality" title="Takes effect on the home page"><option value="auto">Automatic</option><option value="low">Low, for old computers</option><option value="medium">Medium</option><option value="high">High</option></select></div><div class="slot"></div></section>
-<section id="upgrade" class="screen" hidden><h2>Wave cleared</h2><p id="pick"></p><div id="cards"></div>
+<section id="pause" class="screen" hidden><h2>Paused</h2><p>The rotten ones are waiting.</p><button class="go" id="resume">Back to the yard</button><button class="plain" id="quit">End run and go home</button><div class="slot"></div></section>
+<section id="upgrade" class="screen" hidden><h2>Wave cleared</h2><p id="pick"></p><div id="cards"></div><button class="plain" id="reroll"></button>
   <div id="store"><header><h3>Feed store</h3><span class="big" id="purse"></span></header><div id="shelf"></div></div>
   <button class="go" id="next"></button></section>
 <section id="won" class="screen" hidden><h2>The yard is yours</h2><p id="wonText"></p><button class="go" id="onward">Keep fighting</button><button class="plain" id="retire">Go home</button></section>
-<section id="dead" class="screen" hidden><h2>You got plucked</h2><p id="result"></p><button class="go" id="again">Fight again</button><button class="plain" id="spend"></button></section>
+<section id="dead" class="screen" hidden><h2>You got plucked</h2><p id="result"></p><dl id="tally"></dl><div id="haul"></div><button class="go" id="again">Fight again (R)</button><button class="plain" id="spend"></button></section>
 <script type="module" src="/src/main.js"></script>
 </body>
 </html>

@@ -7,6 +7,7 @@ const STEP = 0.4;
 export const baseStats = () => ({
   damage: 22, fireRate: 7, eggs: 1, pierce: 0, blast: 0, crit: 0.05,
   mag: 24, reload: 1.5, maxHp: 100, lifesteal: 0, speed: 7, jumps: 1, dashEvery: 2,
+  coins: 1, magnet: 2.5, tricks: {}, // only gear changes these
 });
 
 export const POWERUPS = [
@@ -47,25 +48,16 @@ export function levelOf(xp) {
 }
 export const eggsLeft = (save) => levelOf(save.xp).level - 1 - Object.values(save.ranks).reduce((a, b) => a + b, 0);
 
-// Saved progress comes from the browser, so it can be missing, damaged or edited: never trust its numbers.
-export function readSave(text) {
-  let raw;
-  try { raw = JSON.parse(text); } catch { /* damaged: start fresh */ }
-  const whole = (n, max = 1e9) => Math.min(max, Math.max(0, Math.floor(n) || 0));
-  const save = { xp: whole(raw?.xp), best: whole(raw?.best), wins: whole(raw?.wins), ranks: {} };
-  for (const n of NESTS) save.ranks[n.id] = whole(raw?.ranks?.[n.id], Math.min(NEST_SLOTS, eggsLeft(save)));
-  return save;
-}
-
 // ---------- Guns and coins ----------
 // A gun multiplies the run's stats, so every powerup works with every gun. `noise` is how far chickens hear it, `sneak`
 // its damage to one that has not spotted you, `move` how fast you run with it.
 const plain = { damage: 1, rate: 1, eggs: 1, mag: 1, reload: 1, pierce: 0, spread: 1, noise: 26, sneak: 2, speed: 75, kick: 1, size: 1, move: 1 };
+// `cost` buys a gun for this run, `home` buys it for good, to start with.
 export const GUNS = [
   { ...plain, id: 'blaster', name: 'Egg Blaster', cost: 0, text: 'Quick and steady' },
-  { ...plain, id: 'hush', name: 'Hush', cost: 500, text: 'Nobody hears it. Four times the damage to a chicken that has not spotted you', damage: 1.5, rate: 0.45, mag: 0.5, reload: 0.8, spread: 0.4, noise: 4, sneak: 4, kick: 0.7, move: 1.05 },
-  { ...plain, id: 'scatter', name: 'Scattershell', cost: 900, text: 'Nine eggs at once. Get close', damage: 0.8, rate: 0.17, eggs: 9, mag: 0.3, reload: 1.2, spread: 11, noise: 34, kick: 3, size: 0.8 },
-  { ...plain, id: 'layer', name: 'Long Layer', cost: 1500, text: 'One big egg through five in a row. Right click to aim', damage: 7, rate: 0.12, mag: 0.2, reload: 1.4, pierce: 4, spread: 0.2, noise: 50, speed: 170, kick: 3.4, size: 1.5, move: 0.92, zoom: 3 },
+  { ...plain, id: 'hush', name: 'Hush', cost: 500, home: 3000, text: 'Nobody hears it. Four times the damage to a chicken that has not spotted you', damage: 1.5, rate: 0.45, mag: 0.5, reload: 0.8, spread: 0.4, noise: 4, sneak: 4, kick: 0.7, move: 1.05 },
+  { ...plain, id: 'scatter', name: 'Scattershell', cost: 900, home: 6000, text: 'Nine eggs at once. Get close', damage: 0.8, rate: 0.17, eggs: 9, mag: 0.3, reload: 1.2, spread: 11, noise: 34, kick: 3, size: 0.8 },
+  { ...plain, id: 'layer', name: 'Long Layer', cost: 1500, home: 10000, text: 'One big egg through five in a row. Right click to aim', damage: 7, rate: 0.12, mag: 0.2, reload: 1.4, pierce: 4, spread: 0.2, noise: 50, speed: 170, kick: 3.4, size: 1.5, move: 0.92, zoom: 3 },
 ];
 export const armed = (s, g) => ({
   ...s, damage: s.damage * g.damage, fireRate: s.fireRate * g.rate, eggs: s.eggs * g.eggs,
@@ -91,8 +83,21 @@ export function refusal(item, run) {
   const short = priceOf(item, run.wave) - run.coins;
   return short > 0 ? `${short} coins short` : '';
 }
-// Coins for a kill: more for a clean one.
-export const pay = (type, { head, sneak } = {}) => Math.round((ENEMIES[type].coins * (1 + (head ? 0.5 : 0) + (sneak ? 0.5 : 0))) / 5) * 5;
+// Style: whatever is true about a kill multiplies its coins, up to five times.
+const STYLE = { sneak: [1.5, 'unseen'], head: [1.25, 'in the head'], air: [1.25, 'in the air'], slide: [1.25, 'on the move'], far: [1.25, 'from afar'], last: [1.25, 'with the last egg'], triple: [1.25, 'three at once'] };
+export function pay(type, how = {}) {
+  const true_ = Object.keys(STYLE).filter((k) => how[k]), times = Math.min(5, true_.reduce((a, k) => a * STYLE[k][0], 1));
+  return { coins: Math.round((ENEMIES[type].coins * times) / 5) * 5, times, words: true_.map((k) => STYLE[k][1]) };
+}
+// A boost after a kill gets likelier the longer the last one is ago. They come out of a shuffled bag, so none repeats early.
+export const boostChance = (seconds) => 0.2 * Math.min(1, seconds / 40);
+export const BOOSTS = {
+  feed: { icon: '🌾', color: '#8fd14a', name: 'Feed', text: '+20 health' },
+  scrap: { icon: '🥫', color: '#c9d6de', name: 'Scrap tin', text: '+20 armour' },
+  magnet: { icon: '🧲', color: '#ff5a4a', name: 'Magnet', text: 'every coin in the yard' },
+  storm: { icon: '🥚', color: '#fff1c4', name: 'Egg storm', text: 'double fire rate, no reloading', time: 8 },
+  payday: { icon: '💰', color: '#ffb21a', name: 'Payday', text: 'coins count double', time: 15 },
+};
 
 const LABELS = {
   damage: ['Damage'], fireRate: ['Shots per second'], eggs: ['Eggs per shot'], pierce: ['Chickens pierced'], blast: ['Blast radius', ' m'],

@@ -43,7 +43,7 @@ function play(source, { t = 0.1, g = 0.2, pan, delay = 0, band, q = 1 }) {
 // `f` is a list of pitches the note slides through.
 function tone(f, o = {}) {
   if (!ctx) return;
-  const s = ctx.createOscillator(), at = ctx.currentTime + (o.delay ?? 0), vary = 0.95 + Math.random() * 0.1;
+  const s = ctx.createOscillator(), at = ctx.currentTime + (o.delay ?? 0), vary = o.exact ? 1 : 0.95 + Math.random() * 0.1;
   s.type = o.type ?? 'triangle';
   f.forEach((v, i) => (i ? s.frequency.exponentialRampToValueAtTime(v * vary, at + ((o.t ?? 0.1) * i) / (f.length - 1)) : s.frequency.setValueAtTime(v * vary, at)));
   play(s, o);
@@ -96,6 +96,9 @@ export const sfx = {
   hoot() { for (let i = 0; i < 2; i++) tone([340, 390, 330], { type: 'sine', t: i ? 0.55 : 0.22, g: 0.3, delay: i * 0.34 }); },
   dash() { noise({ t: 0.2, g: 0.5, band: [700, 2600] }); tone([260, 520], { t: 0.12, g: 0.15 }); },
   slide() { noise({ t: 0.5, g: 0.35, band: [1100, 260] }); },
+  coin(n) { const f = 660 * 2 ** (n / 12); tone([f, f], { t: 0.09, g: 0.12, exact: true }); tone([f * 1.5, f * 1.5], { t: 0.16, g: 0.1, delay: 0.05, exact: true }); }, // every coin in a row sounds a little higher
+  // A chord for every ribbon, longer for a better one.
+  find(ribbon) { [[523, 784], [523, 659, 784], [523, 659, 784, 1047], [523, 659, 784, 1047, 1319, 1568]][ribbon].forEach((f, i) => tone([f, f], { t: 0.35 + ribbon * 0.25, g: 0.2, delay: i * 0.09, exact: true })); },
   level() { [523, 784, 1047, 1319].forEach((f, i) => tone([f, f], { t: 0.34, g: 0.2, delay: i * 0.09 })); },
   pick() { [523, 659, 784, 1047].forEach((f, i) => tone([f, f], { t: 0.24, g: 0.2, delay: i * 0.07 })); },
   clear() { [392, 523, 659].forEach((f, i) => tone([f, f], { t: 0.4, g: 0.22, delay: i * 0.12 })); },
