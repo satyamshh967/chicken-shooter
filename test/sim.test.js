@@ -33,7 +33,7 @@ test('waves grow, cap at 60, and bring a boss every fifth', () => {
   assert.equal(S.waveEnemies(1).length, 7);
   assert.equal(S.waveEnemies(100).length, 60);
   for (let w = 1; w <= 40; w++) {
-    assert.equal(S.waveEnemies(w).filter((t) => S.ENEMIES[t].king).length, w % 5 ? 0 : 1);
+    assert.equal(S.waveEnemies(w).filter((t) => S.ENEMIES[t].king).length, w % 5 ? 0 : w % 15 === 10 ? 2 : 1);
     assert.ok(S.waveEnemies(w).every((t) => S.ENEMIES[t]));
   }
 });
@@ -211,7 +211,7 @@ test('a thrown egg bounces off a wall, never sinks into one, and comes to rest',
 test('the store says why it will not sell', () => {
   const run = { coins: 100, wave: 1, guns: ['blaster', 'hush'], bag: { bomb: 3, corn: 0 }, hp: 100, maxHp: 100, vest: 0 };
   const why = Object.fromEntries([...S.GUNS, ...S.GOODS].map((g) => [g.id, S.refusal(g, run)]));
-  assert.deepEqual(why, { blaster: 'Yours', hush: 'Yours', scatter: '800 coins short', layer: '1400 coins short', bomb: 'Bag is full', corn: '', feed: 'You are not hurt', vest: '250 coins short' });
+  assert.deepEqual(why, { blaster: 'Yours', hush: 'Yours', scatter: '800 coins short', layer: '1400 coins short', bomb: 'Bag is full', corn: '', flare: 'One comes anyway', feed: 'You are not hurt', vest: '250 coins short' });
 });
 
 test('corn draws away a chicken that is searching, not one that is on your tail', () => {
@@ -275,7 +275,7 @@ for (const map of MAPS) test(`${map.name}: every place a wave sends you to can b
 
 test('each of the first waves brings something new, and Rotgut ends the run', () => {
   const seen = new Set(), fresh = (w) => S.waveEnemies(w).filter((t) => !seen.has(t) && seen.add(t));
-  assert.deepEqual([1, 2, 3, 4, 5].map((w) => fresh(w).join()), ['rotter', 'runner', 'spitter', 'stinker', 'boss']);
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((w) => fresh(w).join()), ['rotter', 'runner', 'spitter', 'stinker', 'boss', 'tank,crow', 'bucket', 'digger', 'broody', 'twin']);
   assert.ok(S.waveEnemies(S.LAST_WAVE).includes('rotgut'));
 });
 

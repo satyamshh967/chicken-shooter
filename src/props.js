@@ -546,6 +546,19 @@ BUILD.stink = (out) => {
   return { lamp, hand, spots: { lamp: top, dial: [clockAt, tilt] } };
 };
 
+// A crop duster, seen from below for a few seconds. Its nose points along +Z.
+BUILD.plane = (out) => {
+  const hull = lathe([[0, -3.6], [0.22, -3.4], [0.42, -1.6], [0.62, 0.2], [0.66, 1.5], [0.5, 2.1], [0, 2.2]], 14), LIME = 0xc9962e;
+  add(out, hull, RED, at([0, 0, 0], 1, [Math.PI / 2, 0, 0]), PAINT);
+  for (const [y, z, w] of [[-0.35, 0.7, 5], [1.05, 0.9, 5.4]]) { // two wings, one over the other
+    add(out, new THREE.BoxGeometry(w * 2, 0.12, 1.5), CREAM, at([0, y, z]), CLOTH);
+    for (const s of [-1, 1]) add(out, new THREE.BoxGeometry(1.1, 0.13, 1.51), RED, at([s * (w - 1), y, z]), CLOTH);
+  }
+  for (const s of [-1, 1]) { for (const x of [1.4, 3.8]) add(out, new THREE.CylinderGeometry(0.04, 0.04, 1.4, 5), 0x4a3020, at([s * x, 0.35, 0.8]), WOOD); add(out, new THREE.CylinderGeometry(0.34, 0.34, 0.16, 12), 0x241c18, at([s * 0.8, -1.25, 1.1], 1, [0, 0, Math.PI / 2]), PAINT); }
+  add(out, new THREE.BoxGeometry(3, 0.09, 0.9), CREAM, at([0, 0.1, -3.1]), CLOTH);
+  add(out, new THREE.BoxGeometry(0.09, 1.2, 0.9), LIME, at([0, 0.65, -3.2]), CLOTH);
+  add(out, new THREE.CylinderGeometry(1.25, 1.25, 0.02, 20), 0x6b5a48, at([0, 0, 2.35], 1, [Math.PI / 2, 0, 0]), CLOTH); // the propeller, too fast to see
+};
 const cache = {};
 function parts(kind) {
   if (cache[kind]) return cache[kind];

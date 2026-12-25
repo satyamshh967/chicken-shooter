@@ -177,7 +177,7 @@
   #store header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; } #store header h3 { font-size: 22px; }
   #purse { font-size: 24px; color: var(--yolk); }
   #shelf { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
-  .good { position: relative; width: 156px; padding: 0 0 38px; display: flex; flex-direction: column; text-align: center; border-radius: 4px; background: #2a160c; box-shadow: inset 0 -9px 0 #6b3d20, 0 5px 0 #1a0a05; }
+  .good { position: relative; width: clamp(118px, calc((100vw - 200px) / 8 - 10px), 156px); padding: 0 0 38px; display: flex; flex-direction: column; text-align: center; border-radius: 4px; background: #2a160c; box-shadow: inset 0 -9px 0 #6b3d20, 0 5px 0 #1a0a05; }
   .good img { width: 100%; aspect-ratio: 1.6; border-radius: 4px 4px 0 0; }
   .good h3 { font-size: 15px; } .good small { padding: 0 6px; border-radius: 8px; background: var(--yolk); color: var(--ink); }
   .good p { flex: 1; padding: 5px 8px 6px; font-size: 12.5px; line-height: 1.3; }

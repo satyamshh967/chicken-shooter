@@ -66,6 +66,8 @@ export const sfx = {
     tone([620, 130], { t: 0.1, g: 0.42 }); noise({ t: 0.07, g: 0.4, band: [2600, 600] });
   },
   beep(pan) { tone([1760, 1760], { t: 0.07, g: 0.5, type: 'square', band: [1800, 1700], pan }); },
+  engine(pan) { tone([74, 71], { type: 'sawtooth', t: 0.42, g: 0.5, pan, band: [240, 200] }); tone([111, 107], { type: 'square', t: 0.4, g: 0.16, pan, band: [420, 380] }); },
+  clank(pan) { tone([1240, 1180], { t: 0.16, g: 0.22, type: 'square', pan }); tone([2090, 2050], { t: 0.1, g: 0.12, pan }); },
   thud(pan) { tone([120, 40], { t: 0.3, g: 0.6, pan }); noise({ t: 0.25, g: 0.4, band: [700, 160], pan }); },
   cheep(pan, high, g) { for (let i = 0; i < 2; i++) tone([2300 * high, 3300 * high, 2700 * high], { type: 'sine', t: 0.09, g, delay: i * 0.14, pan }); },
   burst(pan) { noise({ t: 0.5, g: 0.6, band: [420, 90], pan }); tone([190, 60], { t: 0.35, g: 0.5, pan }); noise({ t: 1.6, g: 0.22, band: [2600, 900], delay: 0.1, pan }); },

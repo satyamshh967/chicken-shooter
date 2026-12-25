@@ -66,6 +66,7 @@ export const armed = (s, g) => ({
 export const GOODS = [
   { id: 'bomb', name: 'Egg bomb', cost: 150, max: 3, text: 'Throw it with G. Clears a crowd' },
   { id: 'corn', name: 'Corn cob', cost: 80, max: 3, text: 'Throw it with F. They come to eat, and look at nothing else' },
+  { id: 'flare', name: 'Flare', cost: 600, max: 1, text: 'A plane drops a crate in the next wave. There is gear in it' },
   { id: 'feed', name: 'Good feed', cost: 200, text: 'Heals 50 health' },
   { id: 'vest', name: 'Tin vest', cost: 350, text: 'Takes half of every hit until it falls apart' },
 ];
@@ -78,6 +79,7 @@ export const doubled = (p) => ({ ...p, apply: (s) => { p.apply(s); p.apply(s); }
 export function refusal(item, run) {
   if (run.guns.includes(item.id)) return 'Yours';
   if (run.bag[item.id] >= item.max) return 'Bag is full';
+  if (item.id === 'flare' && taskOf(run.wave + 1) === 'crate') return 'One comes anyway';
   if (item.id === 'feed' && run.hp >= run.maxHp) return 'You are not hurt';
   if (item.id === 'vest' && run.vest >= VEST) return 'Good as new';
   const short = priceOf(item, run.wave) - run.coins;
@@ -120,7 +122,13 @@ export const ENEMIES = {
   tank: { name: 'Tank', xp: 35, coins: 140, hp: 280, speed: 3, damage: 24, scale: 1.6, reach: 2.5, cooldown: 1.5 },
   stinker: { name: 'Stinker', xp: 16, coins: 60, hp: 70, speed: 4.8, damage: 18, scale: 1.15, reach: 2.4, cooldown: 9 },
   crow: { name: 'Crow', xp: 15, coins: 60, hp: 25, speed: 8, damage: 0, scale: 1, reach: 0, cooldown: 6, flies: 7.5 },
+  bucket: { name: 'Bucket', xp: 18, coins: 80, hp: 90, speed: 4, damage: 10, scale: 1.05, reach: 1.7, cooldown: 1, hard: true }, // its head is safe in there
+  digger: { name: 'Digger', xp: 22, coins: 100, hp: 80, speed: 5, damage: 13, scale: 1, reach: 1.7, cooldown: 1.1, digs: true },
+  broody: { name: 'Broody', xp: 20, coins: 80, hp: 120, speed: 3.2, damage: 9, scale: 1.25, reach: 1.9, cooldown: 1.3, brood: 3 },
+  peeper: { name: 'Peeper', xp: 3, coins: 10, hp: 12, speed: 8.5, damage: 4, scale: 0.42, reach: 1.2, cooldown: 0.7 },
+  thief: { name: 'Thief', xp: 40, coins: 200, hp: 110, speed: 8.2, damage: 0, scale: 0.95, reach: 0, cooldown: 9, steals: 25 }, // seconds until it is gone
   boss: { name: 'Rooster King', xp: 250, coins: 800, hp: 1500, speed: 3, damage: 30, scale: 3, reach: 4.4, cooldown: 1.9, range: 28, volley: 5, shot: 11, king: true },
+  twin: { name: 'Royal Twin', xp: 180, coins: 500, hp: 750, speed: 3.3, damage: 22, scale: 2.3, reach: 3.6, cooldown: 2.2, range: 26, volley: 3, shot: 10, king: true },
   rotgut: { name: 'Rotgut', xp: 900, coins: 2500, hp: 2600, speed: 3.4, damage: 34, scale: 4, reach: 5.4, cooldown: 1.8, range: 30, volley: 7, shot: 11, king: true },
 };
 // They get quicker as well as tougher. After the last wave they get tougher much faster, so a run ends some day.
@@ -128,17 +136,22 @@ export const hpScale = (wave) => 1.12 ** (Math.min(wave, LAST_WAVE) - 1) * 1.2 *
 export const speedScale = (wave) => Math.min(1.5, 1 + 0.035 * (wave - 1));
 export const damageScale = (wave) => 1 + 0.07 * (wave - 1);
 
+export const kingOf = (wave) => (wave % 5 ? null : ['rotgut', 'boss', 'twin'][(wave / 5) % 3]);
 export function waveEnemies(wave) {
   const total = Math.min(60, 4 + wave * 3);
   const out = [];
   const add = (type, n) => { while (n-- > 0) out.push(type); };
   // One new kind a wave to begin with, so each can be learned on its own.
-  if (wave % 5 === 0) add(wave % LAST_WAVE ? 'boss' : 'rotgut', 1);
-  if (wave >= 6) add('tank', Math.min(10, Math.floor(wave / 3)));
+  const king = kingOf(wave);
+  if (king) add(king, king === 'twin' ? 2 : 1);
+  if (wave >= 6) add('tank', Math.min(8, Math.floor(wave / 3)));
   if (wave >= 6) add('crow', Math.min(3, Math.floor(wave / 5)));
+  if (wave >= 9) add('broody', Math.min(4, Math.floor(total * 0.07)));
+  if (wave >= 8) add('digger', Math.floor(total * 0.1));
+  if (wave >= 7) add('bucket', Math.floor(total * 0.12));
   if (wave >= 4) add('stinker', Math.floor(total * 0.12));
   if (wave >= 3) add('spitter', Math.floor(total * 0.18));
-  if (wave >= 2) add('runner', Math.floor(total * 0.3));
+  if (wave >= 2) add('runner', Math.floor(total * (wave < 7 ? 0.3 : 0.22)));
   add('rotter', total - out.length);
   return out;
 }
@@ -425,7 +438,7 @@ export function think(e, p, env, dt) {
     e.search -= dt;
     if (there && (e.idle -= dt) <= 0) {
       // Searches around where it lost you, then roams around where the flock last noticed you. It is never told where you are.
-      e.goal = e.search > 0 ? nearby(e.last, 8, env.reach) : nearby(env.rumor, 18, env.reach);
+      e.goal = e.search > 0 ? nearby(e.last, 8, env.reach) : nearby(e.post ?? env.rumor, e.post ? 6 : 18, env.reach); // a guard stays near its post
       e.idle = 0.5 + Math.random();
       e.trip = 0;
     }
@@ -438,4 +451,4 @@ export function canPluck(e, p) {
   if (e.dead || e.rise > 0 || e.flies || d > 1.4 + e.scale || Math.abs(p.y - e.y) > 1) return false;
   return e.woozy > 0 || (!e.hunt && (dx * Math.sin(e.yaw) + dz * Math.cos(e.yaw)) / d < 0);
 }
-export const pace = (e) => (e.hunt ? 1 : e.bait || e.search > 0 ? 0.75 : 0.5);
+export const pace = (e) => (e.hunt || e.steals ? 1 : e.bait || e.search > 0 ? 0.75 : 0.5);

@@ -142,6 +142,12 @@ export const LOOKS = {
   runner: { ...ROT, feathers: [0x8a5a4a, 0x6b4038, 0xa07a58], fat: 0.7, neck: 1.5, tail: 0.5, bald: 0.85, eye: 0xff8a2a },
   spitter: { ...ROT, feathers: [0x4f6a4a, 0x3d5540, 0x6d8a4a], fat: 1.12, neck: 0.8, tail: 0.6, bald: 0.35, sac: true },
   tank: { ...ROT, feathers: [0x4a4656, 0x38353f, 0x5d5a6a], fat: 1.4, neck: 0.75, tail: 0.7, bald: 0.2, pot: true, eye: 0xff4a2a },
+  bucket: { ...ROT, feathers: [0x7a6f86, 0x5d5468, 0x93889c], fat: 1.05, neck: 0.85, tail: 0.8, bald: 0.3, bucket: true, eye: 0xffc62e },
+  digger: { ...ROT, feathers: [0x5a3f2c, 0x3f2c20, 0x7a5a3c], fat: 0.95, neck: 1.05, tail: 0.6, bald: 0.4, hat: true, beak: 0x75808a, eye: 0xffe08a },
+  broody: { ...ROT, feathers: [0xb08d5a, 0x8f6d42, 0xc9ab7a], fat: 1.5, neck: 0.75, tail: 0.6, bald: 0.15, scarf: true, eye: 0xff8a2a },
+  peeper: { ...ROT, feathers: [0xb9b23e, 0x9a9434, 0xd0c95e], fat: 1.05, neck: 0.55, tail: 0.2, bald: 0.25 },
+  thief: { ...ROT, feathers: [0x35303c, 0x25212b, 0x4a4354], fat: 0.8, neck: 1.3, tail: 0.9, bald: 0.1, sack: true, eye: 0xffffff },
+  twin: { ...ROT, feathers: [0x4f8794, 0x396874, 0x74a5ae, 0x9a5a40], comb: 0xc22038, fat: 1.05, neck: 1.25, tail: 2, bald: 0.25, crown: true, eye: 0xff3a1a },
   boss: { ...ROT, feathers: [0x3b2438, 0x55233a, 0x2a2030, 0x6b3a2a], comb: 0xb01528, fat: 1.15, neck: 1.15, tail: 2, bald: 0.3, crown: true, sac: true, eye: 0xff3a1a },
   stinker: { ...ROT, feathers: [0x6b5c49, 0x4d443a, 0x877a68], skin: 0xdcb48a, comb: 0x9a4048, eye: 0xffe9a0, glare: 0.95, make: stinkerParts, headAt: [0, 0.93, 0.34], wingAt: [0.57, 0.72, 0.02], legAt: [0.2, 0.44, 0.03], headY: 0.17, hip: 0.55 },
   rotgut: { ...ROT, feathers: [0x2a3038, 0x213a42, 0x2d2e33, 0x38293f, 0x463c32], skin: 0x4a2a2c, beak: 0xb59a5a, comb: 0x7d1420, legs: 0x5d5a40, eye: 0xff5a14, glare: 3, make: rotgutParts, headAt: [0, 1.36, 0.34], wingAt: [0.33, 1.2, 0.12], legAt: [0.17, 0.8, -0.04], headY: 0.42 },
@@ -210,11 +216,21 @@ function build(type) {
     tint(ball, o.comb, at([-0.035, y - 0.19, z + 0.16], [0.03, 0.09, 0.035])),
   );
   const big = o.crown ? 1.7 : 1;
-  if (!o.pot) for (let i = 0; i < 4; i++)
+  if (!o.pot && !o.bucket && !o.hat && !o.scarf) for (let i = 0; i < 4; i++)
     head.push(tint(ball, o.comb, at([rotten ? i * 0.012 : 0, y + 0.19 + (i === 1 ? 0.04 : 0) * big, z + 0.1 - i * 0.075], [0.026, (0.07 + (i === 1 ? 0.03 : 0)) * big, 0.05 * big], [-0.3 * i + 0.2, 0, rotten ? 0.3 : 0])));
-  else {
+  if (o.pot) {
     head.push(tint(new THREE.CylinderGeometry(0.21, 0.23, 0.2, 14), 0x8d949c, at([0, y + 0.16, z - 0.01])), tint(rod, 0x3a3d42, at([0.34, y + 0.2, z - 0.05], [0.022, 0.26, 0.022], [0, 0, Math.PI / 2])));
     head.push(tint(new THREE.TorusGeometry(0.23, 0.02, 6, 16), 0xb4bcc4, at([0, y + 0.07, z - 0.01], 1, [Math.PI / 2, 0, 0])));
+  }
+  if (o.bucket) { // upside down over its whole head, with two holes to look through
+    head.push(tint(new THREE.CylinderGeometry(0.2, 0.27, 0.42, 16), 0x9aa6ad, at([0, y + 0.1, z])), tint(new THREE.CylinderGeometry(0.238, 0.25, 0.07, 16), 0xb3261e, at([0, y + 0.02, z])), tint(new THREE.TorusGeometry(0.27, 0.018, 6, 18), 0xd4dde2, at([0, y - 0.11, z], 1, [Math.PI / 2, 0, 0])), tint(new THREE.TorusGeometry(0.26, 0.012, 5, 16, Math.PI), 0x5a6268, at([0, y - 0.09, z], [1, 0.9, 1], [-2.1, 0, 0])));
+    for (const s of [-1, 1]) head.push(tint(ball, 0x14100e, at([s * 0.095, y + 0.13, z + 0.205], [0.058, 0.07, 0.03])));
+  }
+  if (o.hat) head.push(tint(new THREE.SphereGeometry(0.215, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2), 0xe0a020, at([0, y + 0.06, z - 0.01], [1, 0.95, 1.08])), tint(new THREE.CylinderGeometry(0.25, 0.255, 0.022, 16), 0xb87c14, at([0, y + 0.065, z + 0.02])), tint(rod, 0x4a4e54, at([0, y + 0.17, z + 0.2], [0.05, 0.07, 0.05], [Math.PI / 2, 0, 0])));
+  if (o.scarf) head.push(tint(ball, 0xb3261e, at([0, y + 0.05, z - 0.045], [0.215, 0.215, 0.2])), tint(cone, 0xb3261e, at([0, y - 0.12, z - 0.24], [0.13, 0.22, 0.05], [2.5, 0, 0])), ...[[0.1, 0.2, 0.05], [-0.09, 0.22, 0.03], [0, 0.255, -0.06], [0.17, 0.1, -0.06], [-0.17, 0.11, -0.07]].map(([a, b, c]) => tint(ball, 0xf8e9c8, at([a, y + b, z + c], 0.024))));
+  if (o.sack) { // a black mask, and what it took from you on its back
+    head.push(tint(new THREE.CylinderGeometry(0.187, 0.187, 0.085, 14, 1, true), 0x0c0a10, at([0, y + 0.05, z], [1, 1, 1.05])));
+    body.push(tint(ball, 0xc9a76a, at([0, 1.24, -0.42], [0.34, 0.36, 0.33])), tint(cone, 0xb08f55, at([0, 1.62, -0.36], [0.13, 0.22, 0.13], [Math.PI, 0, 0])), tint(new THREE.TorusGeometry(0.075, 0.022, 6, 12), 0x7a2018, at([0, 1.54, -0.37], 1, [Math.PI / 2, 0, 0])), ...[[-0.1, 1.66, -0.3], [0.08, 1.68, -0.36], [0, 1.7, -0.44]].map((p) => tint(new THREE.CylinderGeometry(0.07, 0.07, 0.02, 12), 0xffc030, at(p, 1, [0.9, 0, p[0] * 5]))));
   }
   if (o.crown) for (let i = 0; i < 7; i++) {
     const a = (i / 7) * Math.PI * 2;
@@ -222,6 +238,8 @@ function build(type) {
   }
   for (const s of [-1, 1]) {
     const r = rotten && s < 0 ? 0.062 : 0.045;
+    if (o.bucket) { eyes.push(tint(ball, 0xffffff, at([s * 0.095, y + 0.13, z + 0.225], [0.026, 0.034, 0.02]))); continue; }
+    if (o.hat && s > 0) eyes.push(tint(ball, 0xffffff, at([0, y + 0.17, z + 0.235], [0.045, 0.045, 0.02]))); // the lamp
     eyes.push(tint(ball, 0xffffff, at([s * 0.125, y + 0.05, z + 0.12], r)));
     if (rotten) head.push(tint(ball, 0x0a0402, at([s * 0.135, y + 0.05, z + 0.12 + r * 0.8], [r * 0.24, r * 0.62, r * 0.3])), tint(rod, 0x1c1612, at([s * 0.115, y + 0.115, z + 0.155], [0.02, 0.13, 0.03], [0, s * 0.6, Math.PI / 2 + s * 0.5])));
   }
@@ -467,6 +485,12 @@ function rotgutParts(o) {
   return { body: aged(body), head: aged(head, [hx, hy, hz]), eyes: mergeGeometries(eyes), wing: aged(wing, [wx, wy, wz]), wingR: aged(wingR, [9, 0, 0]), leg: aged(leg, [lx, ly, lz]), legR: aged(legR, [9, 0, 0]), wet: wetGuts };
 }
 
+// The gold crown of a flock leader, to set on any head.
+let gold;
+export function makeCrown() {
+  gold ??= mergeGeometries([tint(new THREE.TorusGeometry(0.14, 0.03, 6, 16), 0xffb21a, at([0, 0, 0], 1, [Math.PI / 2, 0, 0])), ...Array.from({ length: 6 }, (_, i) => tint(cone, 0xffc53a, at([Math.sin(i * 1.047) * 0.14, 0.1, Math.cos(i * 1.047) * 0.14], [0.05, 0.19, 0.03], [0, i * 1.047, 0])))]);
+  return new THREE.Mesh(gold, new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xfff0c0 }));
+}
 export function makeChicken(type) {
   const looks = Q.birds.map(([how]) => parts(type, how)), g = looks[0], o = LOOKS[type], root = new THREE.Group(), skins = [], all = [];
   // The flock draws these (flock.js); here they are only a skeleton, so no layer shows them.

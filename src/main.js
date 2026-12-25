@@ -7,7 +7,7 @@ import * as book from './book.js';
 import { readSave } from './save.js';
 import { makeDrops } from './drops.js';
 import { makeHome, endCard, money } from './home.js';
-import { makeChicken, SKIN, FLASH } from './models.js';
+import { makeCrown, makeChicken, SKIN, FLASH } from './models.js';
 import { makeGuns } from './guns.js';
 import { makeFlock } from './flock.js';
 import { makeProp } from './props.js';
@@ -30,6 +30,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: Q.smooth, ...(Q.gl
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.95;
 renderer.shadowMap.enabled = Q.shadow > 0;
+renderer.debug.checkShaderErrors = import.meta.env.DEV; // asking makes the browser wait for every shader
 renderer.shadowMap.autoUpdate = renderer.info.autoReset = false;
 document.body.dataset.level = level;
 let shot = 0; // frames drawn
@@ -190,7 +191,7 @@ function startRun() {
   Object.assign(P, { ...world.map.start, y: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, hp: stats.maxHp, vest: 0, slide: 0, dash: 0, eye: EYE });
   dark = false;
   charges = sim.DASH.charges; lean = heat = kick = shake = 0;
-  guns = [...new Set(['blaster', save.gun])]; bag = { bomb: 1, corn: 1 }; coins = 0; ammo = {}; cool = 0;
+  guns = [...new Set(['blaster', save.gun])]; bag = { bomb: 1, corn: 1, flare: 0 }; coins = 0; ammo = {}; cool = 0;
   hold(save.gun);
   restock();
   drawPerks();
@@ -219,12 +220,14 @@ function nextWave() {
   queue = sim.waveEnemies(wave).map((type) => ({ type, order: sim.ENEMIES[type].king ? -1 : Math.random() })).sort((a, b) => a.order - b.order).map((q) => q.type);
   spawnIn = 1.6; clearIn = null; quiet = 0; unhurt = true; unseen = 0;
   findRate = wave % 5 ? 0.35 / queue.length : 0;
+  leaders = wave > 3 && wave % 5 ? 1 : 0;
+  if (wave > 2 && wave % 5 && Math.random() < 0.35) queue.splice(Math.ceil(queue.length / 2), 0, 'thief');
   env.rumor = { x: 0, z: 0 }; env.keen = wave <= 3 ? 0.5 : 1; // slower to notice you while you learn
   day = sim.hoursOf(wave)[0];
   beginTask();
   setMode('play');
   lock();
-  banner({ yard: `Wave ${wave}`, crate: 'Supply drop', chicks: 'Lost chicks', stink: 'Stink bomb', king: wave % sim.LAST_WAVE ? 'Rooster King' : 'Rotgut' }[task]);
+  banner({ yard: `Wave ${wave}`, crate: 'Supply drop', chicks: 'Lost chicks', stink: 'Stink bomb', king: { boss: 'Rooster King', twin: 'Royal Twins', rotgut: 'Rotgut' }[sim.kingOf(wave)] }[task]);
   sfx.crow(wave % 5 ? 1 : 2.2);
   if (save.best < wave && TIPS[wave]) setTimeout(() => toast(TIPS[wave], 6500), 2600);
 }
@@ -517,9 +520,9 @@ function drawHud() {
   $('sight').dataset.state = state;
   $('lids').style.transform = `scaleY(${open})`;
   if (time - swept > 0.066) { swept = time; drawRadar(alive); }
-  const boss = alive.find((e) => e.king);
-  $('boss').hidden = !boss;
-  if (boss) { fill('bossBar', boss.hp / boss.maxHp); show('bossName', boss.type === 'boss' ? 'Rooster King' : 'Rotgut'); }
+  const kings = alive.filter((e) => e.king), sum = (k) => kings.reduce((a, e) => a + e[k], 0);
+  $('boss').hidden = !kings.length;
+  if (kings.length) { fill('bossBar', sum('hp') / (sim.kingOf(wave) === 'twin' && kings.length < 2 ? sum('maxHp') * 2 : sum('maxHp'))); show('bossName', kings.length > 1 ? 'Royal Twins' : kings[0].name); }
   fill('dash1', charges); fill('dash2', charges - 1);
   for (const k of ['storm', 'payday']) { $(k).hidden = !(boosts[k] > 0); $(k).style.setProperty('--left', `${Math.max(0, boosts[k] / sim.BOOSTS[k].time) * 360}deg`); }
   $('cross').style.setProperty('--gap', `${5 + heat * 16 + Math.hypot(P.vx, P.vz) * 0.6}px`);
@@ -556,7 +559,7 @@ function drawRadar(alive) {
     if (e.woozy > 0) { g.arc(0, 0, s, 0, 7); g.fillStyle = '#fff'; g.fill(); }
     else if (e.hunt) { g.rotate(Math.PI - e.yaw); g.moveTo(0, -s * 1.7); g.lineTo(s, s); g.lineTo(-s, s); g.closePath(); g.fillStyle = '#ff4a30'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 0.45; g.stroke(); }
     else if (e.alert > 0.1) { g.arc(0, 0, s, 0, 7); g.strokeStyle = '#ffc62e'; g.lineWidth = 0.9; g.stroke(); }
-    else { g.arc(0, 0, s, 0, 7); g.fillStyle = '#a9e23c'; g.fill(); }
+    else { g.arc(0, 0, s, 0, 7); g.fillStyle = e.prize ? '#ffb21a' : '#a9e23c'; g.fill(); }
     g.restore();
   }
   g.restore();
@@ -752,13 +755,21 @@ function spawn(type) {
   const hp = spec.hp * sim.hpScale(wave);
   enemies.push({ ...bird, ...spec, ...sim.newMind(sim.nearby(env.rumor, 16, reach)), mark, daze: 0, woozy: 0, shout: 0, side: rand(-1, 1), type, x, y: 0, z, vx: 0, vy: 0, vz: 0, r: Math.min(0.45 * spec.scale, 0.8), hp, maxHp: hp, speed: Math.min(9.6, spec.speed * rand(0.9, 1.1) * sim.speedScale(wave)), rise: 1, wait: rand(0.2, 1), windup: 0, step: rand(0, 6), flash: 0, dead: 0, yaw: Math.atan2(P.x - x, P.z - z), talk: rand(1, 8) });
   bird.root.position.set(x, -9, z);
+  if (spec.steals) enemies.at(-1).prize = true;
   if (stink && !stink.carrier && stink.state === 'carried' && type === 'rotter') {
     const e = enemies.at(-1), { site } = stink;
     let from;
     do from = sim.nearby(YARD, 60, reach); while (Math.hypot(from.x - site.x, from.z - site.z) < 38 || Math.hypot(from.x - P.x, from.z - P.z) < 14);
     Object.assign(e, { x: from.x, z: from.z, job: site, speed: 3.6, hp: e.hp * 1.5, maxHp: e.maxHp * 1.5 });
     stink.carrier = e; stink.x = e.x; stink.z = e.z;
-  }
+  } else if (leaders && ['rotter', 'runner', 'spitter'].includes(type)) { leaders--; crown(enemies.at(-1)); }
+}
+// A flock leader is tougher, and always has gear on it.
+function crown(e) {
+  const c = makeCrown();
+  c.position.set(0, e.headY + 0.2, 0.11);
+  e.head.add(c);
+  Object.assign(e, { leader: true, prize: true, name: `Crowned ${e.name}`, hp: e.hp * 2.5, maxHp: e.maxHp * 2.5, damage: e.damage * 1.3 });
 }
 // A king's charge. Returns whether he is busy with it.
 function charging(e, seen, dist, dt) {
@@ -800,9 +811,10 @@ function hurtEnemy(e, amount, kind, at, how) {
   if (!e.hunt && !e.king) e.daze = 0.8; // too surprised to do anything, and still easy to hurt
   sim.provoke(e, P);
   number(at, amount, kind);
+  if (e.steals && e.hp > 0) drops.coins(e, 15); // its sack leaks
   if (!e.king && !e.flies && !e.belly && before > 0.3 && e.hp > 0 && e.hp / e.maxHp <= 0.3) { e.woozy = 2.5; e.windup = 0; sfx.woozy(pan(e)); }
   if (e.king) for (const k of [2 / 3, 1 / 3]) if (before > k && e.hp / e.maxHp <= k && e.hp > 0) { // he calls for help twice
-    queue.push(...Array(e.type === 'boss' ? 4 : 6).fill('runner'));
+    queue.push(...Array({ boss: 4, twin: 2 }[e.type] ?? 6).fill('runner'));
     sfx.crow(2.2);
     toast('He calls for help');
   }
@@ -810,7 +822,7 @@ function hurtEnemy(e, amount, kind, at, how) {
   kills++;
   gainXp(e.xp);
   recent = [...recent.filter((t) => time - t < 1), time];
-  const how2 = { ...how, air: !P.grounded, slide: P.slide > 0 || P.dash > 0, triple: recent.length > 2 }, pay = sim.pay(e.type, how2), money = Math.round(pay.coins * stats.coins), at0 = { x: e.x, y: e.flies ? 0 : e.y, z: e.z };
+  const how2 = { ...how, air: !P.grounded, slide: P.slide > 0 || P.dash > 0, triple: recent.length > 2 }, pay = sim.pay(e.type, how2), money = Math.round(pay.coins * stats.coins * (e.leader ? 3 : 1)), at0 = { x: e.x, y: e.flies ? 0 : e.y, z: e.z };
   drops.coins(at0, money);
   feed(`+${money} <b>${e.name}</b>${pay.words.length ? ` ${pay.words.join(', ')}` : ''}${pay.times > 1.3 ? ` <b>x${pay.times.toFixed(1)}</b>` : ''}`);
   count('kills'); count('got:' + e.type); top('style', pay.times * 10); top('longest', Math.hypot(e.x - P.x, e.z - P.z));
@@ -818,7 +830,7 @@ function hurtEnemy(e, amount, kind, at, how) {
   if (how2.sneak) { count('sneaks'); top('stealth', ++unseen); }
   if (how2.slide) { count('slides'); if (stats.tricks.slip) charges = Math.min(sim.DASH.charges, charges + 1); }
   if (e.king) count('kings');
-  if (e.king || Math.random() < findRate) drops.thing(at0, loot.roll(e.king ? 'king' : 'bird', wave, { items: save.items, dry: save.dry, likes: world.map.likes }));
+  if (e.king || e.prize || Math.random() < findRate) drops.thing(at0, loot.roll(e.king ? 'king' : e.prize ? 'leader' : 'bird', wave, { items: save.items, dry: save.dry, likes: world.map.likes }));
   else if (Math.random() < sim.boostChance(time - boostAt)) {
     if (!boostBag.length) boostBag = Object.keys(sim.BOOSTS).sort(() => Math.random() - 0.5);
     boostAt = time;
@@ -836,6 +848,12 @@ function hurtEnemy(e, amount, kind, at, how) {
   sfx.squawk(pan(e), Math.sqrt(e.scale));
   if (e.king) { shake = 1; sfx.boom(pan(e)); }
   if (e.belly) burst(e);
+  if (e.brood) for (let i = 0; i < e.brood; i++) { // they were under her all the time
+    spawn('peeper');
+    const p = enemies.at(-1);
+    Object.assign(p, { x: e.x + (i - 1) * 0.35, y: e.y, z: e.z + (i % 2) * 0.3, rise: 0, vy: 4, wait: 0.7 });
+    sim.provoke(p, P);
+  }
 }
 // A stinker goes off, by itself or because you shot it: the gas hurts everybody, so pop it among its friends.
 function burst(e) {
@@ -888,6 +906,7 @@ function updateEnemy(e, dt) {
   }
 
   const dx = P.x - e.x, dz = P.z - e.z, dist = Math.hypot(dx, dz) || 1e-3, dy = P.y - e.y;
+  if (e.under) return tunnel(e, dist, dt);
   if (e.rise > 0) { // claw out of the ground
     e.rise -= dt * 1.3;
     root.position.set(e.x + rand(-0.03, 0.03), -1.7 * e.scale * Math.max(0, e.rise) ** 1.5, e.z);
@@ -899,6 +918,8 @@ function updateEnemy(e, dt) {
   }
 
   if (e.flies) return updateCrow(e, dist, dt);
+  if (e.steals && steal(e, dist, dt)) return;
+  if (e.digs && !e.job && dig(e, dist, dt)) return;
   const { seen, spotted } = sim.think(e, P, env, dt);
   if (spotted) { // call the others over
     e.shout = 1.3;
@@ -984,6 +1005,47 @@ function updateEnemy(e, dt) {
   if ((e.talk -= dt) < 0) { e.talk = rand(4, 11); sfx.cluck(pan(e), Math.sqrt(e.scale)); }
 }
 
+// A thief only wants to get away with its sack. After a while it does.
+function steal(e, dist, dt) {
+  if (!e.told) { e.told = true; toast('A thief! Stop it before it gets away with the gear', 4000); sfx.alarm(pan(e), 0.8); }
+  e.hunt = false; e.alert = 0;
+  if ((e.steals -= dt) < 0) {
+    e.dead = 3;
+    scene.remove(e.root);
+    fx.goo.emit(v.set(e.x, 0.2, e.z), 30, 0x5b4025, { speed: 4, up: 4, size: 0.12, life: 0.8, spread: 0.6 });
+    toast('The thief is gone, and the gear with it');
+    return true;
+  }
+  const at = e.job;
+  if (!at || Math.hypot(at.x - e.x, at.z - e.z) < 3 || (dist < 9 && (e.think = (e.think ?? 0) - dt) < 0)) {
+    e.think = 1.2;
+    const away = (q) => Math.hypot(q.x - P.x, q.z - P.z) - Math.max(0, 14 - Math.hypot(q.x - e.x, q.z - e.z));
+    e.job = Array.from({ length: 9 }, () => sim.nearby(e, 32, reach)).sort((a, b) => away(b) - away(a))[0];
+  }
+  return false;
+}
+// A digger that hunts you from further off goes below ground. You only see the earth move, until it is next to you.
+function dig(e, dist, dt) {
+  e.dig = (e.dig ?? 1) - dt;
+  if (!e.hunt || e.dig > 0 || dist < 9 || e.y > 0.1 || !e.grounded || e.windup > 0 || e.woozy > 0 || e.daze > 0) return false;
+  Object.assign(e, { under: 7, rise: 1, free: { x: e.x, z: e.z }, windup: 0 }); // everybody else treats it as not yet out of the ground
+  e.mark.visible = false;
+  e.root.position.y = -9;
+  sfx.thud(pan(e));
+  return true;
+}
+function tunnel(e, dist, dt) {
+  e.under -= dt;
+  const k = (e.speed * 1.5 * dt) / dist;
+  e.x += (P.x - e.x) * Math.min(1, k); e.z += (P.z - e.z) * Math.min(1, k);
+  if (!world.boxes.some((b) => Math.abs(e.x - b.x) < b.hx + e.r && Math.abs(e.z - b.z) < b.hz + e.r)) e.free = { x: e.x, z: e.z };
+  if (Math.random() < dt * 45) fx.goo.emit(v.set(e.x, 0.1, e.z), 3, 0x5b4025, { speed: 2.2, up: 3.2, size: 0.11, spread: 0.7, life: 0.6 });
+  if ((e.talk -= dt) < 0) { e.talk = 0.28; sfx.stomp(pan(e)); }
+  if (dist > 2.3 && e.under > 0) return;
+  Object.assign(e, e.free, { under: 0, rise: 0.7, dig: 6, wait: 0.35, y: 0, vx: 0, vz: 0, yaw: Math.atan2(P.x - e.free.x, P.z - e.free.z) });
+  sfx.thud(pan(e));
+}
+
 // A crow circles near you, high up. When it has looked at you for a moment, everybody knows.
 function updateCrow(e, dist, dt) {
   if ((e.trip -= dt) < 0) { e.trip = 7; e.goal = sim.nearby(P, 12, reach); }
@@ -1012,10 +1074,11 @@ function updateCrow(e, dist, dt) {
 
 // ---------- What the wave asks for ----------
 let task, stink = null, chicks = [], crate = null, trail = [], work = 0, spoiled = false, more = 0, moreIn = 0;
+let leaders = 0; // how many of the next birds wear a crown
 const YARD = { x: 0, z: 0 };
 function endTask() {
-  for (const o of [stink?.mesh, crate?.root, ...chicks.map((c) => c.bird.root)]) if (o) scene.remove(o);
-  stink = crate = null; chicks = []; trail = []; work = 0; spoiled = false;
+  for (const o of [stink?.mesh, crate?.root, plane?.mesh, ...chicks.map((c) => c.bird.root)]) if (o) scene.remove(o);
+  stink = crate = plane = null; chicks = []; trail = []; work = 0; spoiled = false;
 }
 function beginTask() {
   endTask();
@@ -1029,13 +1092,37 @@ function beginTask() {
     chicks = sim.newChicks(3, world.map.hideouts).map((c) => ({ ...c, bird: makeChick(), step: 0, cheep: rand(1, 4) }));
     for (const c of chicks) scene.add(c.bird.root);
     more = 8 + wave; moreIn = 6; // they keep coming while chicks are out, but not for ever: nobody should farm them
-  } else if (task === 'crate') {
+  }
+  if (task === 'crate' || bag.flare) { // a plane crosses the yard and drops it on the way
+    bag.flare = 0;
     let at;
     do at = sim.nearby(YARD, 44, reach); while (Math.hypot(at.x - P.x, at.z - P.z) < 25);
-    crate = { x: at.x, z: at.z, y: 50, open: 0, root: makeProp('crate'), chute: makeProp('chute') };
+    crate = { x: at.x, z: at.z, y: 50, open: 0, wait: 4, root: makeProp('crate'), chute: makeProp('chute') };
     crate.chute.position.y = 1.1;
     crate.root.add(crate.chute);
-    scene.add(crate.root);
+    const turn = rand(0, 6.3), mesh = makeProp('plane');
+    mesh.rotation.y = turn; mesh.rotation.z = 0.06;
+    plane = { mesh, dx: Math.sin(turn), dz: Math.cos(turn), hum: 0 };
+    scene.add(mesh);
+  }
+}
+let plane = null;
+const PLANE = 42; // metres a second
+function updatePlane(dt) {
+  crate.wait -= dt; // it is over the spot at zero
+  const { mesh } = plane, far = -crate.wait * PLANE;
+  mesh.position.set(crate.x + plane.dx * far, 54 + Math.sin(time * 1.3) * 0.6, crate.z + plane.dz * far);
+  if ((plane.hum -= dt) < 0) { plane.hum = 0.26; sfx.engine({ ...pan(mesh.position), near: clamp(1.15 - Math.hypot(mesh.position.x - P.x, mesh.position.z - P.z) / 170, 0, 1) }); }
+  if (crate.wait <= 0 && !crate.root.parent) scene.add(crate.root);
+  if (crate.wait < -5) { scene.remove(mesh); plane = null; }
+}
+const SMOKE = { feed: 0x9ae04a, vest: 0xc4d2dc, bomb: 0xe0503a, corn: 0xffc62e };
+// The ones who come for the crate, and stay with it.
+function guard(at) {
+  for (let i = 0; i < 2 + Math.floor(wave / 4); i++) {
+    if (i === 0 && wave > 5) leaders++;
+    spawn(wave > 5 && i % 2 ? 'spitter' : 'rotter');
+    Object.assign(enemies.at(-1), sim.newMind(at), sim.nearby(at, 8, reach), { post: at });
   }
 }
 const taskDone = () => (!stink || stink.state === 'safe' || stink.state === 'blown') && chicks.every((c) => c.state === 'home');
@@ -1075,7 +1162,7 @@ function updateStink(dt, near, held) {
     if (was !== 'dropped') toast('The bomb is loose. Hold E next to it');
     if (!b.fetcher || b.fetcher.dead) {
       b.carrier = null;
-      b.fetcher = alive().filter((e) => e.rise <= 0 && !e.king && !e.flies).sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z))[0];
+      b.fetcher = alive().filter((e) => e.rise <= 0 && !e.king && !e.flies && !e.steals && !e.brood).sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z))[0];
       if (b.fetcher) b.fetcher.job = b;
     } else if (Math.hypot(b.fetcher.x - b.x, b.fetcher.z - b.z) < 1.2) { b.carrier = b.fetcher; b.fetcher = null; b.carrier.job = b.site; b.state = 'carried'; b.work = 0; }
   }
@@ -1103,22 +1190,28 @@ function updateStink(dt, near, held) {
   return near && (was === 'dropped' || was === 'ticking') ? [was === 'ticking' ? 'Hold E to defuse' : 'Hold E to make it safe', b.work / (was === 'ticking' ? sim.STINK.defuse : sim.STINK.grab)] : null;
 }
 function updateCrate(dt, near, held) {
+  if (plane) updatePlane(dt);
   const c = crate, falling = c.y > 0;
+  if (c.wait > 0) return null;
   if (falling) {
-    c.y = Math.max(0, c.y - dt * 6.5);
+    c.y = Math.max(0, c.y - dt * (c.torn ? 24 : 6.5));
     if (!c.y) {
       sfx.thud(pan(c));
       c.root.remove(c.chute);
       noise(c, 30); // you are not the only one who saw it
+      c.gift = P.hp < stats.maxHp / 2 ? 'feed' : ['bomb', 'corn', 'vest'][Math.floor(Math.random() * 3)];
+      guard(c);
     }
   }
   c.root.position.set(c.x + (falling ? Math.sin(time * 0.9) * Math.min(1, c.y / 10) : 0), c.y, c.z);
   c.root.rotation.z = falling ? Math.sin(time * 1.4) * 0.07 : 0;
   if (falling || c.open >= 1.2) return null;
+  if (Math.random() < dt * 9) fx.gas.emit(v.set(c.x, 1.3, c.z), 1, SMOKE[c.gift], { speed: 0.5, up: 5.5, size: 0.9, life: 4, spread: 0.4 }); // its colour tells what is inside
   c.open = near && held ? c.open + dt : 0;
   if (c.root.lid) c.root.lid.rotation.x = -Math.min(1, c.open / 1.2) * 1.9;
   if (c.open >= 1.2) {
-    const gift = P.hp < stats.maxHp / 2 ? 'feed' : ['bomb', 'corn', 'vest'][Math.floor(Math.random() * 3)];
+    const { gift } = c;
+    for (const e of enemies) e.post = null;
     if (gift === 'feed') P.hp = Math.min(stats.maxHp, P.hp + 60);
     if (gift === 'vest') P.vest = sim.VEST;
     if (gift === 'bomb' || gift === 'corn') bag[gift] = Math.max(bag[gift], 3);
@@ -1172,7 +1265,7 @@ function drawTask() {
     for (const c of out) if (c.state !== 'follow') pins.push([c, 0.9, '🐥']);
     if (out.some((c) => c.state === 'follow')) pins.push([world.map.coop, 2.5, '🏠']);
   }
-  if (crate && crate.open < 1.2) { text = crate.y > 0 ? 'A supply crate is coming down' : 'Get to the crate before they do'; pins.push([crate, crate.y + 1.8, '📦']); }
+  if (crate && crate.open < 1.2) { text ||= crate.wait > 0 ? 'A supply plane is coming' : crate.y > 0 ? 'Shoot the parachute, or wait for the crate' : 'Get to the crate. They guard it'; pins.push([crate, crate.y + 1.8, '📦']); }
   show('goal', text);
   marks.forEach((el, i) => {
     el.hidden = !pins[i];
@@ -1241,6 +1334,7 @@ function updateThrown(dt) {
 
 // ---------- Projectiles ----------
 const centre = new THREE.Vector3();
+let told = false; // that buckets are hard
 // Nearest enemy along a step of flight, as {e, t, head}.
 function hitEnemy(o, d, len, skip) {
   let best = null;
@@ -1273,14 +1367,17 @@ function updateEggs(dt) {
     const len = g.speed * dt;
     o.set(g.x, g.y, g.z); d.set(g.dx, g.dy, g.dz);
     const wall = sim.hitWorld(o, d, len, world.boxes);
+    if (crate?.y > 1 && !crate.torn && centre.set(crate.x, crate.y + 3, crate.z).sub(o).addScaledVector(d, -clamp(centre.dot(d), 0, len)).length() < 1.7) { crate.torn = true; sfx.pluck(pan(crate)); toast('You shot the parachute. Down it comes'); }
     for (let hit; (hit = hitEnemy(o, d, wall ? wall.t : len, g.hit)); ) {
       const { e, t, head } = hit, crit = Math.random() < stats.crit, sneak = !e.hunt || e.daze > 0; // it had not spotted you
       at.copy(o).addScaledVector(d, t);
       g.hit.push(e);
       if (!g.shot.hit) { g.shot.hit = true; count('hits'); }
-      if (head) count('heads');
-      hurtEnemy(e, g.damage * (head ? 2 : 1) * (crit ? 2 : 1) * (sneak ? g.sneak : 1), sneak ? 3 : head ? 2 : crit ? 1 : 0, at, { head, sneak, last: g.last, gun: g.gun, far: Math.hypot(e.x - g.from.x, e.z - g.from.z) > 30 });
-      if (head && e.windup > 0 && !e.king && !e.throwing) { e.windup = 0; e.wait = e.cooldown / 2; } // knocks the peck out of it
+      const clank = head && e.hard; // eggs glance off a bucket
+      if (head && !clank) count('heads');
+      if (clank) { sfx.clank(pan(e)); if (!told) { told = true; toast('Eggs bounce off the bucket. Aim lower'); } }
+      hurtEnemy(e, g.damage * (clank ? 0.2 : head ? 2 : 1) * (crit ? 2 : 1) * (sneak ? g.sneak : 1), sneak ? 3 : head && !clank ? 2 : crit ? 1 : 0, at, { head: head && !clank, sneak, last: g.last, gun: g.gun, far: Math.hypot(e.x - g.from.x, e.z - g.from.z) > 30 });
+      if (head && !clank && e.windup > 0 && !e.king && !e.throwing) { e.windup = 0; e.wait = e.cooldown / 2; } // knocks the peck out of it
       $('marker').style.color = e.dead ? '#ff4a30' : '#fff';
       $('marker').animate([{ opacity: 1, transform: `scale(${e.dead ? 1.5 : 1.15})` }, { opacity: 0, transform: 'none' }], e.dead ? 320 : 170);
       sfx.hit(head);
@@ -1416,9 +1513,10 @@ function frame(now) {
   renderer.info.reset();
   renderer.render(scene, camera);
 }
-// A small picture of everything the store sells, taken from the real models.
-const portraits = {};
-{
+// Small pictures of guns, goods and birds, taken from the real models. A group is taken when one of them is first shown: at the start they would cost a weak computer a second.
+const GROUPS = [sim.GUNS.map((g) => g.id), sim.GOODS.map((g) => g.id), Object.keys(sim.ENEMIES)];
+const portraits = new Proxy({}, { get(done, id) { if (!done[id]) takePictures(GROUPS.find((g) => g.includes(id)), done); return done[id]; } });
+function takePictures(ids, done) {
   const studio = new THREE.Scene(), lens = new THREE.PerspectiveCamera(24, 1.6, 0.01, 50), key = new THREE.DirectionalLight(0xffe2b8, 3.4), box = new THREE.Box3(), size = new THREE.Vector3();
   studio.background = new THREE.Color(0x2a160c);
   key.position.set(-2, 3, 2);
@@ -1427,13 +1525,13 @@ const portraits = {};
   renderer.setSize(320, 200, false);
   const sitters = [], drawSitters = makeFlock(studio);
   studio.onBeforeRender = () => drawSitters(sitters, lens);
-  for (const { id, damage, bird } of [...sim.GUNS, ...sim.GOODS, ...Object.keys(sim.ENEMIES).map((id) => ({ id, bird: id !== 'crow' && makeChicken(id) }))]) {
-    const o = bird ? bird.root : id === 'crow' ? makeCrow().root : damage ? makeGuns()[id].root : makeProp(id), c = document.createElement('canvas');
+  for (const id of ids) {
+    const gun = GUN[id], bird = sim.ENEMIES[id] && id !== 'crow' && makeChicken(id), o = bird ? bird.root : id === 'crow' ? makeCrow().root : gun ? makeGuns()[id].root : makeProp(id === 'flare' ? 'chute' : id), c = document.createElement('canvas');
     sitters.length = 0;
     if (bird) sitters.push(bird);
-    if (damage) o.remove(...o.children.filter((m) => m.material === SKIN)); // just the gun, without the wings holding it
+    if (gun) o.remove(...o.children.filter((m) => m.material === SKIN)); // just the gun, without the wings holding it
     studio.add(o);
-    o.rotation.y = damage ? 1.25 : 0.5;
+    o.rotation.y = gun ? 1.25 : 0.5;
     box.setFromObject(o).getCenter(lens.position);
     const middle = lens.position.clone(), far = Math.max(box.getSize(size).x / 1.6, size.y) / 2 / Math.tan(0.21) + size.z / 2;
     lens.position.add(new THREE.Vector3(0, 0.18, 1).setLength(far * 1.12));
@@ -1441,7 +1539,7 @@ const portraits = {};
     renderer.render(studio, lens);
     c.width = 320; c.height = 200;
     c.getContext('2d').drawImage(canvas, 0, 0);
-    portraits[id] = c.toDataURL('image/webp', 0.9);
+    done[id] = c.toDataURL('image/webp', 0.9);
     studio.remove(o);
   }
   resize();
@@ -1452,7 +1550,7 @@ $('start').textContent = 'Play';
 $('start').disabled = false;
 // Draw everything that can turn up once, behind the home page, so that meeting it does not freeze a fight.
 const warm = new THREE.Group(), crowd = [];
-warm.add(new THREE.Sprite(ALARM), makeCrow().root, makeChick().root, ...['bomb', 'corn', 'crate', 'chute', 'stink'].map((id) => makeProp(id)));
+warm.add(new THREE.Sprite(ALARM), makeCrow().root, makeChick().root, ...['bomb', 'corn', 'crate', 'chute', 'stink', 'plane'].map((id) => makeProp(id)), makeCrown());
 for (const type in sim.ENEMIES) if (type !== 'crow') for (const [, reach] of Q.birds) {
   const bird = makeChicken(type), s = sim.ENEMIES[type].scale;
   bird.root.position.set(0, 0, -Math.min(reach * 0.9, 60) * s);
@@ -1477,4 +1575,4 @@ for (const { root } of Object.values(models)) root.visible = false;
 camera.remove(warm);
 renderer.setAnimationLoop(frame);
 
-if (import.meta.env.DEV) window.coop = { P, sim, loot, book, home, take, hurtPlayer, change, step, level, MAPS, loadMap, renderer, camera, scene, get s() { return { mode, wave, kills, ammo: ammo?.[held], held, guns, coins, bag, thrown, gear, stats, stacks, enemies, eggs, rots, queue, charges, jumps, save, env, day, sharp, world, drops, tally, boosts, found, running, task, stink, chicks, crate, spoiled, clouds }; }, set day(t) { day = t; }, set firing(f) { firing = f; }, set stats(o) { Object.assign(stats, o); }, set wave(n) { wave = n; }, set coins(n) { coins = n; }, give(id) { if (!guns.includes(id)) guns.push(id); restock(); }, swap, spawn };
+if (import.meta.env.DEV) window.coop = { P, sim, loot, book, home, take, hurtPlayer, change, step, level, MAPS, loadMap, renderer, camera, scene, get s() { return { mode, wave, kills, ammo: ammo?.[held], held, guns, coins, bag, thrown, gear, stats, stacks, enemies, eggs, rots, queue, charges, jumps, save, env, day, sharp, world, drops, tally, boosts, found, running, task, stink, chicks, crate, plane, spoiled, clouds }; }, set day(t) { day = t; }, set firing(f) { firing = f; }, set stats(o) { Object.assign(stats, o); }, set wave(n) { wave = n; }, set findRate(n) { findRate = n; }, set coins(n) { coins = n; }, give(id) { if (!guns.includes(id)) guns.push(id); restock(); }, swap, spawn };
