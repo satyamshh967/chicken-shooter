@@ -2,12 +2,13 @@
 // chip is often missing or wrong.
 import * as THREE from 'three';
 
-// plain: simple lighting without reflections. shadow: size of the shadow picture, 0 for none. sharp: most pixels per screen pixel.
+// plain: simple lighting without reflections. shadow: size of the shadow picture, 0 for none. sharp: most pixels per screen pixel. pixels: most in the whole picture. often: draw shadows every so many frames.
+// birds: how detailed a chicken is (0 fine, 1 simple, 2 rough) up to how many metres away.
 // lamps: lanterns that really shine at once. bake: seconds between two pictures of the sky for reflections, 0 for never.
 export const LEVELS = {
-  low: { plain: true, shadow: 0, grass: 0.1, reach: 0.55, glow: false, smooth: false, lamps: 2, ground: 512, bake: 0, sharp: 1 },
-  medium: { plain: false, shadow: 2048, grass: 0.45, reach: 0.8, glow: false, smooth: true, lamps: 4, ground: 1024, bake: 5, sharp: 1 },
-  high: { plain: false, shadow: 4096, grass: 1, reach: 1, glow: true, smooth: true, lamps: 9, ground: 2048, bake: 1, sharp: 1.5 },
+  low: { plain: true, shadow: 0, grass: 0.1, reach: 0.55, glow: false, smooth: false, lamps: 0, ground: 512, bake: 0, sharp: 1, pixels: 1.1e6, often: 1, birds: [[1, 11], [2, Infinity]] },
+  medium: { plain: false, shadow: 2048, grass: 0.45, reach: 0.8, glow: false, smooth: true, lamps: 4, ground: 1024, bake: 5, sharp: 1, pixels: 2.1e6, often: 2, birds: [[0, 5], [1, 18], [2, Infinity]] },
+  high: { plain: false, shadow: 4096, grass: 1, reach: 1, glow: true, smooth: true, lamps: 9, ground: 2048, bake: 1, sharp: 1.5, pixels: 5e6, often: 1, birds: [[0, 10], [1, 30], [2, Infinity]] },
 };
 
 // Milliseconds to fill a 960 x 540 picture 24 times over with a busy shader: what the game asks of a graphics chip, in small.
@@ -37,10 +38,16 @@ export function measure() {
 }
 export const levelFor = (ms, cores = 8) => (ms > 45 || cores <= 2 ? 'low' : ms > 14 || cores <= 4 ? 'medium' : 'high');
 
-let choice = 'high', wanted = 'auto';
+// `most`: the best level this computer has managed so far, once a fight has shown that a better one is too slow.
+const order = Object.keys(LEVELS);
+export const below = (name) => order[Math.max(0, order.indexOf(name) - 1)];
+export const choose = (wanted, most, measured) => (LEVELS[wanted] ? wanted : LEVELS[most] ? order[Math.min(order.indexOf(most), order.indexOf(measured()))] : measured());
+
+let choice = 'high';
 if (typeof document !== 'undefined') {
-  try { wanted = JSON.parse(localStorage.coopPrefs).quality ?? 'auto'; } catch { /* nothing saved yet, or storage blocked */ }
-  choice = LEVELS[wanted] ? wanted : levelFor(measure(), navigator.hardwareConcurrency);
+  let prefs;
+  try { prefs = JSON.parse(localStorage.coopPrefs); } catch { /* nothing saved yet, or storage blocked */ }
+  choice = choose(prefs?.quality, prefs?.most, () => levelFor(measure(), navigator.hardwareConcurrency));
 }
 export const level = choice;
 export const Q = LEVELS[level];

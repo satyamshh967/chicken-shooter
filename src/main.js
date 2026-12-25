@@ -4,11 +4,12 @@ import '@fontsource/bowlby-one';
 import * as sim from './sim.js';
 import { makeChicken, SKIN, FLASH } from './models.js';
 import { makeGuns } from './guns.js';
+import { makeFlock } from './flock.js';
 import { makeProp } from './props.js';
 import { makeChick, makeCrow } from './critters.js';
 import { buildWorld } from './world.js';
 import { MAPS } from './maps/index.js';
-import { Q, level } from './quality.js';
+import { Q, level, below } from './quality.js';
 import { makeFx } from './fx.js';
 import { sfx, unlock, setVolume, setMusic, score } from './audio.js';
 
@@ -24,6 +25,9 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: Q.smooth, ...(Q.gl
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.95;
 renderer.shadowMap.enabled = Q.shadow > 0;
+renderer.shadowMap.autoUpdate = renderer.info.autoReset = false;
+document.body.dataset.level = level;
+let shot = 0; // frames drawn
 if (Q.glow) renderer.setEffects([new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.42, 0.45, 1.05)]);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 900);
@@ -38,6 +42,7 @@ function loadMap(map) {
   scene.remove(...posts.splice(0));
   paths.clear();
   world = buildWorld(scene, renderer, map);
+  shot = 0; // its shadows have to be drawn before anything else
   for (const [id, s] of Object.entries(map.sites)) { // signposts at the places a stink bomb can go
     const post = makeProp(id);
     post.position.set(s.x - 2, 0, s.z - 0.6);
@@ -92,6 +97,8 @@ const pose = (type, x, y, z, turn) => {
 const hero = pose('hero', 4.5, 1.2, 5, 0.25);
 const lurkers = [pose('rotter', 2.3, 0, 0.6, 0.4), pose('spitter', 7.2, 0, -0.6, -0.1), pose('runner', 5.6, 0, 1.6, 0), pose('tank', 0.4, 0, -4.5, 0.5), pose('rotter', 3.6, 0, -6, 0.2)];
 let cheer = 0, lookX = 0, lookY = 0;
+const drawFlock = makeFlock(scene);
+scene.onBeforeRender = () => drawFlock(mode === 'menu' ? [hero, ...lurkers] : enemies, camera);
 
 let save = sim.readSave(null);
 // Every change starts from what is stored now, so two open tabs cannot erase each other's progress.
@@ -143,6 +150,7 @@ function clearYard() {
 function goHome() {
   clearYard();
   setMode('menu');
+  if (redraw) return location.reload();
   drawHome();
 }
 function startRun() {
@@ -279,14 +287,19 @@ function die() {
 }
 
 // ---------- Input ----------
-const prefs = { aim: 1, volume: 0.6, music: 0.6 };
+const prefs = { aim: 1, volume: 0.6, music: 0.6, quality: 'auto' };
 try { Object.assign(prefs, JSON.parse(localStorage.coopPrefs)); } catch { /* none saved yet, or storage blocked */ }
 for (const id of ['aim', 'volume', 'music']) {
   $(id).value = prefs[id];
   const apply = () => { prefs[id] = +$(id).value; setVolume(prefs.volume); setMusic(prefs.music); }; // the slider keeps the value in range
   apply();
-  $(id).oninput = () => { apply(); try { localStorage.coopPrefs = JSON.stringify(prefs); } catch { /* storage blocked */ } };
+  $(id).oninput = () => { apply(); keepPrefs(); };
 }
+function keepPrefs() { try { localStorage.coopPrefs = JSON.stringify(prefs); } catch { /* storage blocked */ } }
+let redraw = false; // another picture quality was picked: everything has to be built again
+$('quality').options[0].text = `Automatic (${level})`;
+$('quality').value = prefs.quality;
+$('quality').onchange = () => { prefs.quality = $('quality').value; delete prefs.most; keepPrefs(); redraw = true; };
 addEventListener('pointerdown', unlock, { once: true }); // browsers allow no sound before the first click
 addEventListener('beforeunload', (e) => { if (mode !== 'menu' && mode !== 'dead') e.preventDefault(); }); // a run is not saved
 addEventListener('blur', () => keys.clear());
@@ -307,6 +320,7 @@ function dash() {
   sfx.dash();
 }
 addEventListener('keydown', (e) => {
+  if (e.code === 'F3') { e.preventDefault(); $('speed').hidden = !$('speed').hidden; }
   if (mode === 'upgrade' && !e.repeat && offers[e.key - 1]) return choose(e.key - 1);
   if (!e.repeat) keys.add(e.code); // also between waves, so a key you keep holding still works in the next one
   if (mode !== 'play') return;
@@ -341,20 +355,25 @@ addEventListener('mousemove', (e) => {
 });
 // Draws fewer pixels when frames take too long, and tries more again after a while of smooth ones.
 let sharp = 1, frames = 0, spent = 0, patience = 8, smooth = 0;
+let worst = 0, resting = false; // paused, and the picture is up to date
 function adapt(ms) {
-  spent += ms;
+  spent += ms; worst = Math.max(worst, ms);
   if (++frames < 30) return;
   const mean = spent / frames;
   frames = spent = 0;
   smooth = mean < 19 ? smooth + mean * 0.03 : 0;
+  if (!$('speed').hidden) show('speed', `${Math.round(1000 / mean)} pictures a second, slowest ${Math.round(worst)} ms. ${renderer.info.render.calls} draws, ${Math.round(renderer.info.render.triangles / 1000)}k triangles. ${level}, ${Math.round(sharp * 100)}% sharp`);
+  worst = 0;
+  if (mean > 26 && sharp <= 0.45 && prefs.quality === 'auto' && level !== 'low') { prefs.most = below(level); keepPrefs(); } // from the next start on
   if (mean > 22 && sharp > 0.45) { patience = Math.min(120, patience * 1.6); sharp *= 0.85; resize(); }
   else if (smooth > patience && sharp < 1) { smooth = 0; sharp = Math.min(1, sharp * 1.15); resize(); }
 }
 function resize() {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(devicePixelRatio, Q.sharp) * sharp);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, Q.sharp, Math.sqrt(Q.pixels / (innerWidth * innerHeight))) * sharp);
   renderer.setSize(innerWidth, innerHeight, false);
+  resting = false;
 }
 addEventListener('resize', resize);
 resize();
@@ -462,7 +481,7 @@ function drawHud() {
   show('seen', state);
   $('sight').dataset.state = state;
   $('lids').style.transform = `scaleY(${open})`;
-  drawRadar(alive);
+  if (time - swept > 0.066) { swept = time; drawRadar(alive); }
   const boss = alive.find((e) => e.king);
   $('boss').hidden = !boss;
   if (boss) { fill('bossBar', boss.hp / boss.maxHp); show('bossName', boss.type === 'boss' ? 'Rooster King' : 'Rotgut'); }
@@ -471,6 +490,7 @@ function drawHud() {
 }
 
 const radar = $('radar').getContext('2d');
+let swept = 0;
 const SPAN = 34; // metres from the middle of the radar to its rim
 function drawRadar(alive) {
   const g = radar, few = queue.length + alive.length <= 5;
@@ -1240,7 +1260,7 @@ function frame(now) {
   if (mode === 'play') {
     time += dt;
     // Slow motion on the last kill. A slow computer gets several short steps, or a dash would pass through walls.
-    const all = clearIn !== null && clearIn > 1.1 ? dt * 0.3 : dt, n = Math.ceil(all * 45 - 0.1);
+    const all = clearIn !== null && clearIn > 1.1 ? dt * 0.3 : dt, n = Math.max(1, Math.ceil(all * 45 - 0.1));
     for (let i = 0; i < n && mode === 'play'; i++) step(all / n);
     drawHud();
   } else if (mode === 'menu') {
@@ -1266,7 +1286,11 @@ function frame(now) {
   }
   const hunted = mode === 'play' && enemies.some((e) => !e.dead && e.hunt && e.lost < 3), king = enemies.some((e) => !e.dead && e.king);
   score({ scene: { menu: 'home', pause: 'quiet', upgrade: 'shop', dead: 'lost', won: 'won' }[mode] ?? (king ? 'boss' : hunted ? 'hunted' : 'calm'), night: mode === 'menu' ? 0.3 : env.night });
-  if (mode !== 'pause') { world.update(dt, mode === 'menu' ? 0.44 : day % 1, camera); fx.update(dt, camera, eggs, rots); }
+  if (mode !== 'pause') { resting = false; world.update(dt, mode === 'menu' ? 0.44 : day % 1, camera); fx.update(dt, camera, eggs, rots); }
+  if (resting) return;
+  resting = mode === 'pause';
+  renderer.shadowMap.needsUpdate = shot++ % Q.often === 0;
+  renderer.info.reset();
   renderer.render(scene, camera);
 }
 // A small picture of everything the store sells, taken from the real models.
@@ -1298,12 +1322,24 @@ const portraits = {};
 goHome();
 $('start').textContent = 'Start fighting';
 $('start').disabled = false;
-// Draw the gun and a sign once behind the home page, so building their shaders does not freeze a fight.
-const warm = new THREE.Sprite(ALARM);
-warm.frustumCulled = false;
+// Draw everything that can turn up once, behind the home page, so that meeting it does not freeze a fight.
+const warm = new THREE.Group(), crowd = [];
+warm.add(new THREE.Sprite(ALARM), makeCrow().root, makeChick().root, ...['bomb', 'corn', 'crate', 'chute', 'stink'].map((id) => makeProp(id)));
+for (const type in sim.ENEMIES) if (type !== 'crow') for (const [, reach] of Q.birds) {
+  const bird = makeChicken(type), s = sim.ENEMIES[type].scale;
+  bird.root.position.set(0, 0, -Math.min(reach * 0.9, 60) * s);
+  bird.root.scale.setScalar(s);
+  if (type === 'rotter') for (const m of bird.skins) m.material = FLASH;
+  crowd.push(bird); warm.add(bird.root);
+}
+warm.traverse((o) => { o.frustumCulled = false; });
 camera.add(warm);
 for (const { root } of Object.values(models)) root.visible = true;
-frame();
+enemies = crowd; mode = 'play';
+renderer.shadowMap.needsUpdate = true;
+scene.updateMatrixWorld();
+renderer.render(scene, camera);
+enemies = []; mode = 'menu';
 for (const { root } of Object.values(models)) root.visible = false;
 camera.remove(warm);
 renderer.setAnimationLoop(frame);

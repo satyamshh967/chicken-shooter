@@ -44,7 +44,7 @@ function picture() {
   const say = (text, key, y, size, font = 'Impact, sans-serif', wide = 0.92) => { const [a, b, w, h] = PRINT[key]; g.font = `${size}px ${font}`; g.fillText(text, a + w / 2, b + h * y, w * wide); };
   say('THIS WAY UP', 'up', 0.53, 62);
   say('MILK', 'milk', 0.54, 74);
-  say('PECK PROOF', 'proof', 0.54, 74, undefined, 0.6); // between two straps
+  say('PECK PROOF', 'proof', 0.54, 74, undefined, 0.52); // between two straps
   say('DAYS SINCE THE', 'days', 0.17, 50); say('LAST INCIDENT', 'days', 0.4, 50); say('0', 'days', 0.77, 110);
   g.fillStyle = '#3d0b10';
   say('BEST BEFORE', 'best', 0.3, 36, '"Courier New", monospace'); say('3 MAY 1962', 'best', 0.62, 40, '"Courier New", monospace');
@@ -81,6 +81,17 @@ function look() {
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFinish.y;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vFinish.z;');
   };
   return material;
+}
+
+// The glow round a lamp. Bloom cannot make it: that goes by brightness, and pure red hardly has any.
+let halo;
+function glow() {
+  if (halo) return halo;
+  const c = document.createElement('canvas'), g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  c.width = c.height = 128;
+  for (const [k, a] of [[0, 1], [0.06, 0.8], [0.14, 0.42], [0.28, 0.17], [0.5, 0.055], [0.75, 0.014], [1, 0]]) r.addColorStop(k, `rgba(255,255,255,${a})`);
+  g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+  return (halo = new THREE.CanvasTexture(c));
 }
 
 // ---------- Building blocks ----------
@@ -223,8 +234,8 @@ const BUILD = {
     add(out, rod, 0x9aa85a, at([0, 0, -0.11], [0.013, 0.05, 0.013], [Math.PI / 2, 0, 0]));
     for (let i = 0; i < 9; i++) { const a = i * 2.4, s = Math.sin(a), c = Math.cos(a); rope(out, [[s * 0.006, c * 0.006, 0.125], [s * 0.022, c * 0.02 - 0.003, 0.143], [s * 0.034, c * 0.028 - 0.016, 0.136]], 0.0014, pick([0x8a4a1e, 0xa8682e]), CLOTH, 0, 6); } // silk
     // Nobody walks past a buttered one.
-    add(out, new RoundedBoxGeometry(0.05, 0.016, 0.042, 2, 0.005), 0xfff0b0, at([0.002, 0.054, 0.012], 1, [0.1, 0.35, -0.12]), [0.25, 0, 0.12]);
-    for (const [x, y, z, sx, sy, sz, turn] of [[0, 0.046, 0.012, 0.036, 0.007, 0.032, 0], [0.033, 0.033, 0.018, 0.007, 0.022, 0.009, 0.75], [-0.034, 0.03, 0.004, 0.007, 0.026, 0.008, -0.8], [0.029, 0.038, -0.01, 0.006, 0.015, 0.007, 0.7], [-0.027, 0.039, 0.028, 0.006, 0.014, 0.007, -0.7]]) add(out, ball, 0xffe07a, at([x, y, z], [sx, sy, sz], [0, 0, turn]), [0.12, 0, 0.1]);
+    add(out, new RoundedBoxGeometry(0.05, 0.016, 0.042, 2, 0.005), 0xf2c84a, at([0.002, 0.054, 0.012], 1, [0.1, 0.35, -0.12]), [0.25, 0, 0]);
+    for (const [x, y, z, sx, sy, sz, turn] of [[0, 0.046, 0.012, 0.036, 0.007, 0.032, 0], [0.033, 0.033, 0.018, 0.007, 0.022, 0.009, 0.75], [-0.034, 0.03, 0.004, 0.007, 0.026, 0.008, -0.8], [0.029, 0.038, -0.01, 0.006, 0.015, 0.007, 0.7], [-0.027, 0.039, 0.028, 0.006, 0.014, 0.007, -0.7]]) add(out, ball, 0xf7cf52, at([x, y, z], [sx, sy, sz], [0, 0, turn]), [0.12, 0, 0]);
   },
   grain(out) {
     const top = (r) => 0.115 * (1 - r / 0.15) ** 1.15;
@@ -272,16 +283,19 @@ BUILD.crate = (out) => {
   for (const z of [0.12, 0.98]) board(lid, [1.06, 0.03, 0.1], tone(TIMBER, 0.8), [0, 0.05, z]);
   shade(sheet(lid, (u, v) => drape(lerp(-S - hang, S + hang, u), lerp(S + hang, -S, v)), 48, 40, RED, CLOTH, 'linen'), (x, y, z) => 0.8 + 0.3 * smooth(y, -0.35, 0.08) + 0.1 * lumps(x * 6, y * 6, z * 6));
   stencil(lid, (x, y) => drape(x, 0.02 - y, 0.003), 0.3, CREAM);
-  stencil(lid, (x, y) => drape(x, S + 0.18 - y, 0.004), 0.145, CREAM);
-  for (const s of [-1, 1]) stencil(lid, (x, y) => drape(s * (S + 0.18 - y), -s * x, 0.004), 0.145, CREAM);
+  stencil(lid, (x, y) => drape(x, S + 0.18 - y, 0.007), 0.145, CREAM);
+  for (const s of [-1, 1]) stencil(lid, (x, y) => drape(s * (S + 0.18 - y), -s * x, 0.007), 0.145, CREAM);
+  const flap = (x, d, lift = 0) => [-x, 1.072 - d, -S - 0.012 - lift - d * (0.09 + 0.06 * Math.sin(x * 15) + 0.05 * Math.sin(x * 37))]; // hangs from the crate itself, clear of the hinge
   for (const x of [-0.3, 0.3]) {
     rope(lid, [-0.55, -0.3, 0, 0.3, 0.5, 0.56, 0.62, 0.72, 0.88].map((z) => drape(x, z, 0.012)), 0.016, HEMP);
-    rope(out, [[x, 0.75, 0.565], [x, 0.4, 0.568], [x, 0.05, 0.565]], 0.016, HEMP);
-    rope(out, [[x, 1.07, -0.57], [x, 0.9, -0.6], [x, 0.72, -0.59], [x, 0.4, -0.57], [x, 0.05, -0.565]], 0.016, HEMP);
+    rope(out, [[x, 0.9, 0.555], [x, 0.72, 0.562], [x, 0.4, 0.568], [x, 0.05, 0.565]], 0.016, HEMP);
+    // Knotted round a nail in the top slat: what holds it when the lid is open.
+    add(out, drop, HEMP, at([x, 0.9, 0.556], [0.031, 0.025, 0.016]), CLOTH); nail(out, [x, 0.915, 0.566], 0.012);
+    for (const [e, y] of [[0.045, 0.935], [-0.05, 0.862]]) rope(out, [[x, 0.9, 0.553], [x + e * 0.6, 0.9, 0.553], [x + e, y, 0.552]], 0.0085, HEMP);
+    rope(out, [[x, 1.07, -0.575], ...[0.1, 0.2, 0.3, 0.35].map((d) => flap(-x, d, 0.014)), [x, 0.55, -0.585], [x, 0.35, -0.568], [x, 0.05, -0.565]], 0.016, HEMP);
   }
-  const flap = (x, d, lift = 0) => [-x, 1.072 - d, -S - 0.012 - lift - d * (0.09 + 0.06 * Math.sin(x * 15) + 0.05 * Math.sin(x * 37))]; // hangs from the crate itself, clear of the hinge
-  shade(sheet(out, (u, v) => flap(lerp(-S, S, u), hang * (1 - v)), 40, 8, RED, CLOTH, 'linen'), (x, y, z) => 0.8 + 0.3 * smooth(y, 0.65, 1.08) + 0.1 * lumps(x * 6, y * 6, z * 6));
-  stencil(out, (x, y) => flap(x, 0.18 - y, 0.004), 0.145, CREAM);
+  shade(sheet(out, (u, v) => flap(lerp(-S - 0.015, S + 0.015, u), hang * (1 - v)), 40, 8, RED, CLOTH, 'linen'), (x, y, z) => 0.8 + 0.3 * smooth(y, 0.65, 1.08) + 0.1 * lumps(x * 6, y * 6, z * 6));
+  stencil(out, (x, y) => flap(x, 0.22 - y, 0.007), 0.108, CREAM); // small and low: the open lid hangs over the first 11 cm
   rope(lid, [-0.31, -0.15, 0, 0.15, 0.31].map((x) => drape(x, 0.02, 0.026 - Math.abs(x) * 0.02)), 0.016, HEMP);
   add(lid, new THREE.TorusGeometry(0.05, 0.011, 7, 18), 0x4a4640, at([0, 0.165, 0.57], 1, [0, 0.5, 0]), STEEL);
   return { lid };
@@ -292,37 +306,42 @@ BUILD.chute = (out) => {
   // The sheet over s, t in [-1, 1]: a square whose corners and middles are roped, so it bellies up in between.
   const cloth = (s, t, lift = 0) => {
     const far = Math.max(Math.abs(s), Math.abs(t)), along = Math.min(Math.abs(s), Math.abs(t));
-    return [s * (1.6 - 0.32 * t * t), 2.6 + lift - 0.4 * (Math.abs(s) ** 2.5 + Math.abs(t) ** 2.5) - 0.14 * s * s * t * t + 0.13 * far ** 5 * Math.sin(along * Math.PI) ** 2 + 0.015 * Math.sin(s * 9 + t * 4) * Math.sin(t * 11), t * (1.6 - 0.32 * s * s)];
+    const pull = 0.028 * far ** 4 * Math.sin(Math.atan2(s, t) * 24); // gathers along the hem
+    return [s * (1.6 - 0.32 * t * t), 2.6 + lift - 0.56 * (Math.abs(s) ** 2.3 + Math.abs(t) ** 2.3) - 0.1 * s * s * t * t + 0.2 * far ** 5 * Math.sin(along * Math.PI) ** 2 + pull + 0.015 * Math.sin(s * 9 + t * 4) * Math.sin(t * 11), t * (1.6 - 0.32 * s * s)];
   };
-  // Both faces are lit from above, as if light came through the cloth.
-  const skin = (s0, s1, t0, t1, nu, nv, color, lift = 0, turn = 0, key = '') => {
-    const f = (dy, flip) => (u, v) => { const a = (flip ? 1 - u : u) - 0.5, b = v - 0.5, w = s1 - s0, h = t1 - t0; return cloth((s0 + s1) / 2 + a * w * Math.cos(turn) - b * h * Math.sin(turn), -(t0 + t1) / 2 - a * w * Math.sin(turn) - b * h * Math.cos(turn), dy); };
-    sheet(out, f(lift, false), nu, nv, color, CLOTH, key);
-    const under = sheet(out, f(-lift - 0.012, true), nu, nv, (u, v) => tone(typeof color === 'function' ? color(1 - u, v) : color, 0.62), CLOTH, key), n = under.attributes.normal;
+  // Both faces are lit from above, as if light came through the cloth. `f(under)` gives either one.
+  const both = (out, f, nu, nv, color, key) => {
+    sheet(out, f(false), nu, nv, color, CLOTH, key);
+    const under = sheet(out, f(true), nu, nv, (u, v) => tone(typeof color === 'function' ? color(1 - u, v) : color, 0.62), CLOTH, key), n = under.attributes.normal;
     for (let i = 0; i < n.array.length; i++) n.array[i] *= -1;
   };
-  skin(-1, 1, -1, 1, 56, 28, (u) => [0, 3].includes(Math.floor(u * 56) % 7) ? 0x4a6a94 : SHEET, 0, 0, 'linen');
+  const skin = (s0, s1, t0, t1, nu, nv, color, lift = 0, turn = 0, key = '') => {
+    both(out, (under) => (u, v) => { const a = (under ? 1 - u : u) - 0.5, b = v - 0.5, w = s1 - s0, h = t1 - t0; return cloth((s0 + s1) / 2 + a * w * Math.cos(turn) - b * h * Math.sin(turn), -(t0 + t1) / 2 - a * w * Math.sin(turn) - b * h * Math.cos(turn), under ? -lift - 0.012 : lift); }, nu, nv, color, key);
+  };
+  skin(-1, 1, -1, 1, 56, 40, (u) => [0, 3].includes(Math.floor(u * 56) % 7) ? 0x4a6a94 : SHEET, 0, 0, 'linen');
   const check = (a, b, n) => (u, v) => { const k = (Math.floor(u * n) % 2) + (Math.floor(v * n) % 2); return [SHEET, a, b][k]; };
   // A patch, with one big stitch after another across its edge.
-  const patch = (s, t, w, h, turn, color, n = 6) => {
+  const patch = (s, t, w, h, turn, color, n = 14) => {
     skin(s - w / 2, s + w / 2, t - h / 2, t + h / 2, n, n, color, 0.012, turn);
     const sin = Math.sin(turn), cos = Math.cos(turn), sew = (a, b, dx, dy) => skin(s + a * cos - b * sin - dx, s + a * cos - b * sin + dx, t + a * sin + b * cos - dy, t + a * sin + b * cos + dy, 1, 1, 0x2a2420, 0.02, turn);
     for (let k = -0.42; k < 0.5; k += 0.14) for (const e of [-0.5, 0.5]) { sew(k * w, e * h, 0.006, 0.026); sew(e * w, k * h, 0.026, 0.006); }
   };
-  patch(0.42, 0.35, 0.52, 0.5, 0.25, check(0xd2655a, 0xa3281f, 8), 8);
+  patch(0.42, 0.35, 0.52, 0.5, 0.25, check(0xd2655a, 0xa3281f, 8), 16);
   patch(-0.5, 0.52, 0.42, 0.36, -0.3, 0xc9962e);
-  patch(-0.35, -0.45, 0.5, 0.42, 0.12, check(0x5f9a86, 0x2c6455, 8), 8);
+  patch(-0.35, -0.45, 0.5, 0.42, 0.12, check(0x5f9a86, 0x2c6455, 8), 16);
   // Somebody's long johns
   for (const [s, t, w, h] of [[0.52, -0.4, 0.44, 0.24], [0.39, -0.66, 0.17, 0.34], [0.65, -0.66, 0.17, 0.34]]) patch(s, t, w, h, 0, 0xa8443c);
   for (const [s, t] of [[1, 1], [1, 0], [1, -1], [0, -1], [-1, -1], [-1, 0], [-1, 1], [0, 1]]) {
     const [x, y, z] = cloth(s, t);
     rope(out, [[x, y + 0.02, z], [x * 0.7, y * 0.68, z * 0.7], [x * 0.32, y * 0.3, z * 0.32], [0, 0.05, 0]], 0.015, HEMP, CLOTH, 0.8, 4);
-    // The hem is tied off in a knot, and what is left over sticks out.
-    group(out, at([x, y, z], 1, [0, Math.atan2(x, z), 0]).multiply(at([0, 0, 0], 1, [1.75, 0, 0])), (o) => {
-      sheet(o, (u, v) => { const x = u - 0.5; return [x * (0.04 + 0.32 * v), 0.02 + v * (0.24 - 0.5 * x * x), 0.03 * v * Math.sin(u * 14) - 0.13 * v * v]; }, 14, 5, (u) => (Math.floor(u * 14) % 5 ? SHEET : 0x4a6a94));
+    // Tied off in a knot. At a corner the tip of the sheet is left over, in between only a pinch of it.
+    const tip = s && t;
+    group(out, at([x, y, z], tip ? 1 : 0.6, [0, Math.atan2(x, z), 0]).multiply(at([0, 0, 0], 1, [1.45, 0, 0])), (o) => {
+      both(o, (under) => (u, v) => { const x = (under ? 1 - u : u) - 0.5, wide = tip ? 0.03 + 0.3 * Math.sin(Math.PI * v ** 0.7) * (1 - 0.4 * v) : 0.04 + 0.32 * v; return [x * wide, 0.02 + v * (0.34 - 0.5 * x * x), 0.022 * Math.sin(Math.PI * v) * Math.cos(x * 18) + 0.16 * v * v]; }, 14, 6, (u) => (Math.floor(u * 14) % 5 ? SHEET : 0x4a6a94));
       add(o, bead, HEMP, at([0, 0.02, 0], [0.034, 0.024, 0.034]), CLOTH);
     });
   }
+  for (const [a, b, c, d] of [[1, 0, 0, 1], [1, 0, 0, -1], [0, 1, 1, 0], [0, 1, -1, 0]]) rope(out, Array.from({ length: 41 }, (_, i) => cloth(a * (i / 20 - 1) + c, b * (i / 20 - 1) + d, -0.006)), 0.014, tone(SHEET, 0.85), CLOTH, 0, 4); // the hem, rolled
   add(out, ball, 0xb8945c, at([0, 0.07, 0], [0.05, 0.07, 0.05]), CLOTH);
 };
 
@@ -425,8 +444,9 @@ BUILD.vest = (out) => {
   for (const s of [-1, 1]) for (const [a, v] of [[0.95, 0.76], [0.95, 0.28], [1.6, 0.76], [1.6, 0.28]]) add(out, cup, tone(0x8a9296, rand(0.8, 1.15)), at(tray(0.5 + (s * a) / 4.2, v), 1, [0, 0, -s * a]), TIN);
   // Straps, buckles and fencing wire
   for (const s of [-1, 1]) {
-    strap(out, [[s * 0.093, 0.34, 0.214], [s * 0.093, 0.4, 0.206], [s * 0.094, 0.436, 0.178], [s * 0.1, 0.437, 0.1], [s * 0.108, 0.42, 0.02], [s * 0.108, 0.405, -0.06]], [1, 0, 0], 0.036);
-    add(out, new THREE.TorusGeometry(0.028, 0.005, 6, 4), 0xd9a441, at([s * 0.093, 0.377, 0.214], [1, 1, 1], [-0.14, 0, Math.PI / 4]), BRASS);
+    strap(out, [[s * 0.095, 0.336, 0.191], [s * 0.095, 0.4, 0.183], [s * 0.095, 0.434, 0.166], [s * 0.1, 0.437, 0.1], [s * 0.108, 0.42, 0.02], [s * 0.108, 0.405, -0.06]], [1, 0, 0], 0.036);
+    add(out, new THREE.TorusGeometry(0.028, 0.005, 6, 4), 0xd9a441, at([s * 0.095, 0.377, 0.19], [1, 1, 1], [-0.14, 0, Math.PI / 4]), BRASS);
+    nail(out, [s * 0.095, 0.344, 0.191], 0.006);
     rope(out, Array.from({ length: 8 }, (_, i) => (i % 2 ? [s * 0.143, 0.15 + i * 0.024, 0.198 - i * 0.004] : [...tray(0.5 + s * lerp(0.44, 0.22, i / 7), 1).slice(0, 2), 0.056])), 0.003, 0x8b9094, STEEL, 0, 5);
   }
   sheet(out, (u, v) => { const a = u * TAU, s = Math.sin(a), c = Math.cos(a); return [Math.sign(s) * Math.abs(s) ** 0.75 * 0.203, 0.235 + (v - 0.5) * 0.036, c * (c > 0 ? 0.27 : 0.225) - 0.02]; }, 60, 6, (u, v) => (Math.floor(v * 6) % 5 === 0 ? tone(LEATHER, 0.6) : LEATHER), [0.55, 0, 0]);
@@ -455,13 +475,15 @@ BUILD.stink = (out) => {
   const h = 0.385, GOO = 0xc4f53a, SLIME = [0.08, 0, 0.5], TAPE = [0.38, 0.2, 0], on = egg(h, 0.0015), hu = -0.1, hv = 0.7;
   // More acid than any grass, or it would vanish in it.
   const pale = new THREE.Color(0x9cc42c), sick = new THREE.Color(0x35600f), bruise = new THREE.Color(0x3a2036), ROT = [0.2, 0, 0.3];
-  const rot = (x, y, z) => pale.clone().lerp(sick, clamp(smooth(-y, -0.25, 0.25) * 0.85 + 0.35 * lumps(x * 9, y * 9, z * 9), 0, 1)).lerp(bruise, smooth(lumps(x * 11 + 4, y * 11, z * 11), 0.1, 0.45) * 0.8);
+  const sores = [[-0.2, 0.86, 0.15], [0.21, 0.62, 0.15], [0.07, 0.57, 0.11], [-0.03, 0.8, 0.07], [-0.24, 0.5, 0.13], [0.36, 0.74, 0.14], [0.5, 0.58, 0.17], [0.66, 0.8, 0.12], [0.12, 0.88, 0.07]].map(([u, v, r]) => [V(egg(h)(u, v)), r]), here = new THREE.Vector3(); // clear of the date
+  const sore = (x, y, z) => { here.set(x, y, z); return smooth(Math.max(...sores.map(([p, r]) => 1.25 - p.distanceTo(here) / r)) + 0.3 * lumps(x * 13, y * 13, z * 13), 0, 0.8); };
+  const rot = (x, y, z) => pale.clone().lerp(sick, clamp(smooth(-y, -0.25, 0.25) * 0.85 + 0.35 * lumps(x * 9, y * 9, z * 9), 0, 1)).lerp(bruise, sore(x, y, z) * 0.85);
   // The torn edge of the hole: angle, radius.
   const torn = [[0, 0.85], [0.3, 1.35], [0.62, 0.8], [1.25, 1.05], [1.6, 1.5], [1.95, 0.95], [2.7, 0.9], [3.05, 1.2], [3.5, 0.82], [4.25, 1.0], [4.6, 1.45], [4.95, 0.92], [5.65, 1.1], [TAU, 0.85]];
   const spot = (u, k, lift) => { const t = clamp(u, 0, 1) * 13, i = Math.min(12, Math.floor(t)), a = lerp(torn[i][0], torn[i + 1][0], t - i), r = 0.062 * k * lerp(torn[i][1], torn[i + 1][1], t - i); return egg(h, lift)(hu + (Math.sin(a) * r) / 1.2, hv + Math.cos(a) * r); };
   group(out, at([0, 0.45, -0.02], 1, [0.06, 0, -0.08]), (o) => {
-    shade(sheet(o, egg(h), 40, 30, 0xffffff, ROT), rot);
-    shade(sheet(o, (u, v) => egg(h, 0.001)(lerp(0, 0.17, u), lerp(0.68, 0.78, v)), 10, 6, 0xffffff, ROT, 'best'), rot);
+    shade(sheet(o, egg(h), 64, 50, 0xffffff, ROT), rot);
+    shade(sheet(o, (u, v) => egg(h, 0.0015)((u * 11) / 64, (34 + v * 5) / 50), 11, 5, 0xffffff, ROT, 'best'), rot); // cell for cell on the egg's own grid, or the two would cut through each other
     sheet(o, (u, v) => spot(u, v, 0.002), 13, 3, 0x050703, [1, 0, 0]);
     sheet(o, (u, v) => spot(u, lerp(0.98, 1.1, v), 0.007 - 0.006 * v), 13, 1, 0xc3cc92, SHELL);
     // Cracks, lit from inside.
@@ -519,7 +541,7 @@ BUILD.stink = (out) => {
   add(out, new THREE.TorusGeometry(0.071, 0.004, 5, 20), 0x3b3632, at([top[0], top[1] + 0.06, top[2]], 1, [Math.PI / 2, 0, 0]), STEEL);
 
   const lamp = [], hand = [];
-  add(lamp, lathe([[0.04, 0.01], [0.054, 0.035], [0.055, 0.065], [0.04, 0.095], [0, 0.107]], 16), 0xffffff);
+  add(lamp, lathe([[0.04, 0.01], [0.054, 0.035], [0.055, 0.065], [0.04, 0.095], [0, 0.107]], 16), new THREE.Color(1.5, 1.5, 1.5)); // red glass: any brighter and the film look bleaches it to peach
   add(hand, cone, 0x1d1410, at([0, 0.042, 0.039], [0.0085, 0.11, 0.0025]), PAINT); add(hand, bead, 0x1d1410, at([0, -0.02, 0.039], [0.011, 0.011, 0.003]), PAINT); add(hand, bead, 0xd9a441, at([0, 0, 0.039], [0.01, 0.01, 0.006]), BRASS);
   return { lamp, hand, spots: { lamp: top, dial: [clockAt, tilt] } };
 };
@@ -543,8 +565,17 @@ export function makeProp(kind) {
   if (g.lid) { root.lid = mesh(g.lid); root.lid.position.set(0, 1.0, -0.55); }
   if (g.lamp) {
     root.lamp = mesh(g.lamp); root.lamp.position.set(...g.spots.lamp);
-    root.lamp.material = new THREE.MeshBasicMaterial({ color: 0xff2a18 }); // its own, so two bombs can blink out of step
+    root.lamp.material = new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xff3a20 }); // its own, so two bombs can blink out of step
     root.lamp.castShadow = false;
+    const shine = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), blending: THREE.AdditiveBlending, depthWrite: false, fog: false })), eye = new THREE.Vector3(), here = new THREE.Vector3();
+    shine.position.y = 0.055;
+    shine.onBeforeRender = (r, s, camera) => {
+      const m = shine.matrixWorld, far = eye.setFromMatrixPosition(camera.matrixWorld).sub(here.setFromMatrixPosition(m)).length();
+      shine.material.color.copy(root.lamp.material.color).multiplyScalar(1.4); // it blinks along with the lamp
+      m.scale(here.setScalar(Math.max(0.42, (far / 5) ** 0.75))); // shrinks more slowly than the bomb, so the thing you must find shows from afar
+      for (let i = 0; i < 3; i++) m.elements[12 + i] += eye.getComponent(i) * Math.min(0.5, 0.35 / far); // in front of the egg, not halfway into it
+    };
+    root.lamp.add(shine);
     const dial = new THREE.Group(), [spot, tilt] = g.spots.dial; // it holds the clock's tilt: all the hand needs is rotation.z, 0 at twelve
     dial.position.set(...spot); dial.rotation.set(...tilt);
     root.add(dial);

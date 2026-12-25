@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { ARENA } from './sim.js';
 import { tint, at } from './models.js';
-import { surface } from './quality.js';
+import { Q, surface } from './quality.js';
 
 export const rand = (a, b) => a + Math.random() * (b - a);
 const lattice = Float32Array.from({ length: 4096 }, Math.random);
@@ -136,7 +136,7 @@ export function makeKit() {
   const tree = (out, x, z, h, hue, size = 1) => {
     out.push(tint(new THREE.CylinderGeometry(0.3 * size, 0.55 * size, h, 7), 0x3b2a20, at([x, h / 2, z])));
     for (let k = 0; k < 34; k++) {
-      const g = new THREE.IcosahedronGeometry(rand(0.6, 1.35) * size, 1), p = g.attributes.position, q = rand(0, 9);
+      const g = new THREE.IcosahedronGeometry(rand(0.6, 1.35) * size, Q.grass < 1 && (Q.plain || out !== leaves) ? 0 : 1), p = g.attributes.position, q = rand(0, 9);
       for (let v = 0; v < p.count; v++) { const f = 0.5 + noise(p.getX(v) * 1.6 + q, p.getY(v) * 1.6 + p.getZ(v)); p.setXYZ(v, p.getX(v) * f, p.getY(v) * f, p.getZ(v) * f); }
       out.push(tint(g, new THREE.Color().setHSL(hue + rand(-0.02, 0.02), 0.7, rand(0.14, 0.34)), at([x, h + 0.8 * size, z]).multiply(at(new THREE.Vector3().randomDirection().multiplyScalar(rand(1, 2.9) * size).toArray()))));
     }

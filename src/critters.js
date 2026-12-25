@@ -25,7 +25,7 @@ const EYE = V(0.036, 0.03, 0.088); // in the head
 const crowParts = once(() => {
   const black = [0x1d1c25, 0x282633, 0x15151c, 0x35323f], ash = [0x57525b, 0x47434d, 0x6a656c], body = [], head = [], leg = [], pick = (i) => black[i % 4];
   body.push(tint(ball, ash[1], at([0, 0, 0], [0.066, 0.062, 0.145])));
-  plumage(body, [0, 0, -0.01], [0.07, 0.066, 0.15], 130, 0.055, ash);
+  plumage(body, [0, 0, -0.01], [0.07, 0.066, 0.15], 260, 0.042, ash);
   for (let i = 0; i < 9; i++) if (i !== 2) { // a wedge of a tail: one feather gone, one hanging the wrong way
     const a = (i - 4) * 0.15 + (i === 6 ? 0.35 : 0);
     lay(body, plume(pick(i), 0.25 - 0.014 * Math.abs(i - 4), 0.027, -0.15, 0.2, 9), [Math.sin(a) * 0.03, 0.012 - 0.002 * i, -0.115], [Math.sin(a), i === 6 ? -0.35 : 0, -Math.cos(a)], [0, 1, 0]);
@@ -33,7 +33,7 @@ const crowParts = once(() => {
   // Wing: origin at the shoulder, spread along +X, so rotation.z flaps it. Each side has its own feathers missing.
   const wing = (gone, bent) => {
     const out = [tint(ball, black[0], at([0.1, 0.004, 0.028], [0.11, 0.014, 0.036], [0, -0.1, 0])), tint(ball, black[2], at([0.2, 0.006, 0.03], [0.06, 0.012, 0.024], [0, 0.35, 0]))];
-    plumage(out, [0.105, 0.002, 0.012], [0.115, 0.014, 0.05], 64, 0.05, black);
+    plumage(out, [0.105, 0.002, 0.012], [0.115, 0.014, 0.05], 110, 0.04, black);
     for (let i = 0; i < 8; i++) if (!gone.includes(i)) lay(out, plume(pick(i), 0.235 + 0.02 * Math.sin(i * 5), 0.024, 0.12, 0.22, 9), [0.018 + i * 0.024, 0.002 + i * 0.001, 0.006], [0.12 + i * 0.03, 0, -1], [0, 1, 0]);
     for (let i = 0; i < 7; i++) if (!gone.includes(i + 10)) { // the fingers
       const a = 0.42 + i * 0.2, crook = bent === i;
@@ -56,7 +56,7 @@ const crowParts = once(() => {
   head.push(tint(ball, 0x9a7f7c, at([-0.038, 0.032, 0.078], [0.02, 0.017, 0.022])));
   for (const s of [-1, 1]) lay(head, tint(rod, 0x140e10, at([0, 0, 0], [0.0028, 0.03, 0.0028])), [-0.052, 0.034, 0.092], [-0.75, 0.1, 0.65], [s, 1, 0]);
   const out = [0.72, 0.12, 0.68];
-  lay(head, paint(tint(new THREE.CylinderGeometry(0.019, 0.019, 0.024, 12, 6), 0xb98a3c, at([0, 0, 0], 1, [Math.PI / 2, 0, 0])), (p, c) => c.multiplyScalar(0.7 + 0.5 * Math.abs(Math.sin(p.z * 700)))), [EYE.x - 0.01, EYE.y - 0.002, EYE.z - 0.01], out);
+  lay(head, paint(tint(new THREE.CylinderGeometry(0.025, 0.021, 0.026, 16, 6), 0xb98a3c, at([0, 0, 0], 1, [Math.PI / 2, 0, 0])), (p, c) => c.multiplyScalar(0.7 + 0.5 * Math.abs(Math.sin(p.z * 700)))), [EYE.x - 0.01, EYE.y - 0.002, EYE.z - 0.01], out);
   const wire = new THREE.CatmullRomCurve3([V(0.03, 0.03, 0.06), V(0.05, 0.075, 0.03), V(0.02, 0.085, -0.02), V(0.035, 0.05, -0.07), V(0.06, 0.02, -0.1)]);
   head.push(tint(new THREE.TubeGeometry(wire, 20, 0.0025, 4), 0x0d0c10, at([0, 0, 0])));
 
@@ -65,16 +65,17 @@ const crowParts = once(() => {
   for (const a of [-0.4, 0, 0.4]) lay(leg, horn(0x2b2729, 0.05, 0.006, 0.006, 0.6, 5), [0, -0.013, -0.118], [Math.sin(a), 0.05, -Math.cos(a)], [0, 1, 0]);
 
   // The lamp reddens its own face and shoulders, and a trace of moonlight keeps the shape readable at night
-  const lit = (list, by) => shine(mergeGeometries(list), (p, c, light, n) => {
+  const lit = (list, by, moon = 1) => shine(mergeGeometries(list), (p, c, light, n) => {
     const d = p.add(by).distanceTo(EYE), k = Math.max(0, 1 - d / 0.19) ** 2;
-    light.setRGB(0.024 + c.r * 0.12, 0.026 + c.g * 0.12, 0.036 + c.b * 0.14);
+    light.setRGB(0.05 + c.r * 0.2, 0.055 + c.g * 0.2, 0.072 + c.b * 0.2).multiplyScalar(moon * (0.65 + 0.35 * n.y * n.y)); // more on the flat of the wings than on the sides, which gives it a shape
     light.r += 0.5 * k * (0.1 + c.r); light.g += 0.05 * k * (0.1 + c.g);
   });
   const neck = V(0, -0.035, -0.125), shoulder = V(0.05, -0.005, -0.085);
-  return { body: lit(body, neck), head: lit(head, V()), wingL: lit(wingL, shoulder), wingR: lit(wingR, V(9)), leg: lit(leg, V(9)) };
+  return { body: lit(body, neck), head: lit(head, V(), 0.4), wingL: lit(wingL, shoulder), wingR: lit(wingR, V(9)), leg: lit(leg, V(9)) };
 });
 const bulb = once(() => new THREE.MeshBasicMaterial({ vertexColors: true }));
-const bulbShape = once(() => paint(tint(ball, 0, at([0, 0, 0], [0.021, 0.021, 0.024])), (p, c) => c.setRGB(1.7, 0.2, 0.06).multiplyScalar(0.6 + 0.8 * smoothstep(p.z, -0.01, 0.024))));
+// Red glass, dark at the rim, and the burnt glass down the middle makes a slit pupil.
+const bulbShape = once(() => mergeGeometries([paint(tint(new THREE.SphereGeometry(1, 24, 16), 0, at([0, 0, 0], [0.022, 0.022, 0.02])), (p, c) => c.setRGB(1.5, 0.17, 0.04).multiplyScalar(0.06 + 1.1 * (1 - smoothstep(Math.hypot(p.x, p.y), 0.004, 0.022)))), tint(ball, 0x120202, at([0, 0, 0.0165], [0.0026, 0.0145, 0.0045]))]));
 const glintMap = once(() => {
   const c = document.createElement('canvas'), g = c.getContext('2d');
   c.width = c.height = 128;
@@ -99,7 +100,7 @@ export function makeCrow() {
   crow.wingR.scale.x = -1;
   crow.head.scale.setScalar(1.2);
   const eye = new THREE.Mesh(bulbShape(), bulb());
-  eye.position.copy(EYE).add(V(0.008, 0.002, 0.008));
+  eye.position.copy(EYE).add(V(0.001, 0.001, 0.001));
   eye.rotation.y = 0.8;
   // The glint: strongest when it looks straight at whoever is watching.
   const glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: glintMap(), color: 0xff5a30, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
@@ -108,8 +109,8 @@ export function makeCrow() {
   const from = V(), to = V();
   glint.onBeforeRender = (r, s, camera) => {
     const far = to.setFromMatrixPosition(camera.matrixWorld).sub(from.setFromMatrixPosition(glint.matrixWorld)).length(), aim = to.dot(from.setFromMatrixColumn(crow.head.matrixWorld, 2).normalize()) / far;
-    glint.matrixWorld.scale(from.setScalar(Math.max(1, far / 7))); // from 7 m on it no longer shrinks, like any distant light
-    glint.material.opacity = (0.3 + 0.7 * Math.max(0, aim) ** 6) * (0.88 + 0.12 * Math.sin(performance.now() / 130));
+    glint.matrixWorld.scale(from.setScalar(Math.max(1, (far / 7) ** 0.5))); // from 7 m on it shrinks more slowly than the bird, like any distant light
+    glint.material.opacity = (0.3 + 0.7 * Math.max(0, aim) ** 6) * (0.88 + 0.12 * Math.sin(performance.now() / 130)) * Math.min(1, far / 6); // close up, the eye itself is enough
   };
   crow.head.add(eye, glint);
   return { ...crow, headY: 0.02 };
@@ -156,25 +157,26 @@ const chickParts = once(() => {
   leg.push(tint(rod, 0xff8a1a, at([0, -0.035, 0], [0.006, 0.07, 0.006])));
   for (const a of [-0.55, 0, 0.55, Math.PI]) lay(leg, horn(0xff8a1a, a > 3 ? 0.022 : 0.036, 0.006, 0.005, 0.1, 5), [0, -0.066, 0], [Math.sin(a), -0.02, Math.cos(a)]);
 
-  // A white flag on a straw, bigger than the chick: from afar, grass and corn hide everything else.
-  flag.push(tint(rod, 0xd9b45a, at([0, 0.36, 0], [0.005, 0.94, 0.005])));
-  const cloth = new THREE.PlaneGeometry(1, 1, 10, 5), p = cloth.attributes.position;
-  for (let i = 0; i < p.count; i++) { const u = p.getX(i) + 0.5, w = p.getY(i); p.setXYZ(i, u * 0.42 - (u === 1 ? 0.02 * Math.abs(Math.sin(i * 7)) : 0), w * 0.29 * (1 - 0.1 * u) + 0.68 - 0.06 * u * u, 0.03 * Math.sin(u * 6.5 + w) * u); }
+  // A piece of picnic cloth on a cane, held above the grass and corn that hide the chick itself. Nothing else in the fields is red and cream.
+  flag.push(tint(rod, 0xb98f48, at([0, 1, 0], [0.01, 2, 0.01])));
+  const cloth = new THREE.PlaneGeometry(1, 1, 12, 9), p = cloth.attributes.position;
+  for (let i = 0; i < p.count; i++) { const u = p.getX(i) + 0.5, w = p.getY(i); p.setXYZ(i, u * 0.8 - (u === 1 ? 0.04 * Math.abs(Math.sin(i * 7)) : 0), w * 0.6 * (1 - 0.1 * u) + 1.67 - 0.08 * u * u, 0.05 * Math.sin(u * 6.5 + w) * u); }
   cloth.computeVertexNormals();
-  flag.push(tint(cloth, 0xf6f1e4, at([0, 0, 0])));
+  flag.push(paint(tint(cloth, 0xcfc8b8, at([0, 0, 0])), (q, c, i) => { const cell = Math.floor(i / 18); if ((Math.floor((cell % 12) / 3) + Math.floor(cell / 36)) % 2) c.set(0xcf2a1e); })); // i / 18: two triangles a cell
 
   const warm = (list, k = 0.1) => shine(mergeGeometries(list), (q, c, light) => light.copy(c).multiplyScalar(k)); // keeps its colour in the dark, far below what would bloom
-  return { body: warm(body), head: warm(head), wing: warm(wing), leg: warm(leg), flag: warm(flag, 0.2) };
+  return { body: warm(body), head: warm(head), wing: warm(wing), leg: warm(leg), flag: warm(flag, 0.18) };
 });
 export function makeChick() {
   const g = chickParts();
   const chick = assemble({ ...g, wingL: g.wing, wingR: g.wing, legL: g.leg, legR: g.leg }, { head: [0, 0.205, 0.04], wingL: [0.088, 0.175, 0], wingR: [-0.088, 0.175, 0], legL: [0.04, 0.072, 0.005], legR: [-0.04, 0.072, 0.005], body: [0, 0, 0] });
   chick.wingR.scale.x = -1;
-  // It waves the flag with its wing. Hide it once the chick is safe.
-  const flag = new THREE.Mesh(g.flag, SKIN);
+  // The flag stands at its left wing and tips outward when that wing flaps, so the pole never meets the head. Hide it once the chick is safe.
+  const flag = new THREE.Mesh(g.flag, SKIN), gust = Math.random() * 9;
   flag.castShadow = true;
-  flag.position.set(0.02, -0.05, 0.03);
-  flag.rotation.set(0.12, 0, -0.18);
-  chick.wingL.add(flag);
+  flag.position.set(0.135, 0, 0.02);
+  flag.rotation.order = 'ZYX';
+  flag.onBeforeRender = () => { flag.rotation.y = 0.3 * Math.sin(performance.now() / 420 + gust); flag.rotation.z = -0.2 * chick.wingL.rotation.z; };
+  chick.root.add(flag);
   return { ...chick, flag, headY: 0.055 };
 }

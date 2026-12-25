@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { tint, at, eggShape } from './models.js';
-import { surface } from './quality.js';
+import { Q as LEVEL, surface } from './quality.js';
 
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), E = new THREE.Euler(), C = new THREE.Color();
 const UP = new THREE.Vector3(0, 0, 1);
@@ -85,7 +85,7 @@ export function makeFx(scene) {
   const eggs = instanced(scene, eggShape, surface({ color: 0xfff1d6, emissive: 0xffc26a, emissiveIntensity: 0.55, roughness: 0.4 }), 400);
   const rots = instanced(scene, eggShape, surface({ color: 0x2c4a12, emissive: 0x7dff1a, emissiveIntensity: 1.5, roughness: 0.35 }), 120);
   const light = new THREE.PointLight(0xffb060, 0, 14, 1.6);
-  scene.add(light);
+  if (!LEVEL.plain) scene.add(light);
 
   const draw = (mesh, list, size, stretch) => {
     mesh.count = Math.min(list.length, mesh.instanceMatrix.count);

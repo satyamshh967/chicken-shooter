@@ -101,12 +101,14 @@
   .nest:not([aria-disabled=true]):hover .next, .nest:not([aria-disabled=true]):focus-visible .next { background: #ffc53a80; }
   .nest[aria-disabled=true] { cursor: default; }
   .next { outline: 2px solid var(--yolk); outline-offset: 1px; }
+  [data-level=low] .screen { backdrop-filter: none !important; }
   #pause, #dead, #won, #upgrade { justify-content: safe center; align-items: center; text-align: center; background: #1a0808b8; backdrop-filter: blur(5px); }
   .screen h2 { font-size: clamp(34px, 5vw, 66px); color: var(--yolk); text-shadow: 0 4px 0 #5c120d; }
   .screen > p { margin: 14px 0 26px; font-size: 18px; }
   dl { display: grid; grid-template-columns: auto max-content auto 1fr; gap: 7px 14px; margin-top: 28px; font-size: 15px; text-align: left; }
   dt { color: var(--yolk); white-space: nowrap; } dd { margin: 0; }
-  #prefs { display: grid; grid-template-columns: auto 200px; gap: 10px 18px; margin-top: 26px; align-items: center; text-align: left; } #prefs input { accent-color: var(--yolk); }
+  #prefs { display: grid; grid-template-columns: auto 200px; gap: 10px 18px; margin-top: 26px; align-items: center; text-align: left; } #prefs input { accent-color: var(--yolk); } #prefs select { font: inherit; font-size: 15px; padding: 4px 6px; border-radius: 6px; }
+  #speed { position: fixed; left: 50%; bottom: 4px; transform: translateX(-50%); z-index: 9; padding: 2px 10px; background: #000a; color: #fff; font: 13px monospace; }
   .plain { margin-top: 24px; padding: 10px 18px; background: none; font-size: 18px; text-decoration: underline; text-underline-offset: 5px; }
   .plain:hover { color: var(--yolk); }
   @media (prefers-reduced-motion: reduce) { .low .big { animation: none; } }
@@ -155,6 +157,7 @@
 <canvas id="view"></canvas>
 <div id="vignette"></div>
 <div id="hurt"></div>
+<div id="speed" hidden></div>
 <div id="hud" hidden>
   <div id="scope" hidden></div>
   <div id="cross"><i></i><i></i><i></i><i></i></div>
@@ -181,7 +184,7 @@
   </section>
   <section id="nests"><h2>Nest boxes</h2><p id="eggsLeft"></p><div id="boxes"></div></section>
 </main>
-<section id="pause" class="screen" hidden><h2>Paused</h2><p>The rotten ones are waiting.</p><button class="go" id="resume">Back to the yard</button><button class="plain" id="quit">End run and go home</button><div id="prefs"><label for="aim">Mouse speed</label><input type="range" id="aim" min="0.2" max="3" step="0.05"><label for="volume">Effects</label><input type="range" id="volume" min="0" max="1" step="0.05"><label for="music">Music</label><input type="range" id="music" min="0" max="1" step="0.05"></div><div class="slot"></div></section>
+<section id="pause" class="screen" hidden><h2>Paused</h2><p>The rotten ones are waiting.</p><button class="go" id="resume">Back to the yard</button><button class="plain" id="quit">End run and go home</button><div id="prefs"><label for="aim">Mouse speed</label><input type="range" id="aim" min="0.2" max="3" step="0.05"><label for="volume">Effects</label><input type="range" id="volume" min="0" max="1" step="0.05"><label for="music">Music</label><input type="range" id="music" min="0" max="1" step="0.05"><label for="quality">Picture</label><select id="quality" title="Takes effect on the home page"><option value="auto">Automatic</option><option value="low">Low, for old computers</option><option value="medium">Medium</option><option value="high">High</option></select></div><div class="slot"></div></section>
 <section id="upgrade" class="screen" hidden><h2>Wave cleared</h2><p id="pick"></p><div id="cards"></div>
   <div id="store"><header><h3>Feed store</h3><span class="big" id="purse"></span></header><div id="shelf"></div></div>
   <button class="go" id="next"></button></section>

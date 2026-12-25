@@ -89,10 +89,11 @@ function weather({ count, color, size, fall, drift }) {
   return { points: p, light(k) { p.material.uniforms.uColor.value.copy(tone).multiplyScalar(k); } };
 }
 
-const cornStalk = () => {
-  const stalk = [tint(new THREE.CylinderGeometry(0.03, 0.045, 2.7, 5), 0x7d8436, at([0, 1.35, 0])), tint(new THREE.ConeGeometry(0.06, 0.5, 5), 0xc9a45a, at([0, 2.9, 0])), tint(new THREE.CapsuleGeometry(0.075, 0.2, 2, 6), 0xe0a92e, at([0.1, 1.5, 0], 1, [0, 0, -0.35]))];
+const cornStalk = (k, far) => {
+  const stalk = [tint(new THREE.CylinderGeometry(0.03, 0.045, 2.7, far ? 3 : 5, 1, true), 0x7d8436, at([0, 1.35, 0])), tint(new THREE.ConeGeometry(0.06, 0.5, far ? 3 : 5, 1, true), 0xc9a45a, at([0, 2.9, 0]))];
+  if (!far) stalk.push(tint(new THREE.CapsuleGeometry(0.075, 0.2, 2, 6), 0xe0a92e, at([0.1, 1.5, 0], 1, [0, 0, -0.35])));
   for (let i = 0; i < 7; i++) {
-    const g = new THREE.PlaneGeometry(1.1, 0.15, 4, 1), p = g.attributes.position;
+    const g = new THREE.PlaneGeometry(1.1, far ? 0.21 : 0.15, far ? 2 : 4, 1), p = g.attributes.position;
     for (let k = 0; k < p.count; k++) { const u = p.getX(k) / 1.1 + 0.5; p.setXYZ(k, u * 0.95, p.getY(k) * (1.2 - u) + u * 0.5 - u * u * 0.75, 0); }
     g.computeVertexNormals();
     stalk.push(tint(g, new THREE.Color().setHSL(0.17 + (i % 3) * 0.02, 0.5, 0.24), at([0, 0.5 + i * 0.3, 0], 1, [0.5, i * 2.4, 0])));
@@ -142,6 +143,7 @@ export function buildWorld(scene, renderer, map) {
   const far = new THREE.Mesh(new THREE.CircleGeometry(380, 48).rotateX(-Math.PI / 2), mine(surface({ color: look.distance, roughness: 1 })));
   far.position.y = -0.06;
   ground.receiveShadow = far.receiveShadow = true;
+  ground.renderOrder = 1; far.renderOrder = 2; // last, and the sky after them, so nothing is painted that something else covers
   group.add(ground, far);
 
   if (pond) {
@@ -153,9 +155,9 @@ export function buildWorld(scene, renderer, map) {
   group.add(water);
   }
 
-  // Instances split into tiles, so only the ones in view are drawn.
+  // Instances split into tiles, so only the ones in view are drawn, and simple ones from `near` metres on.
   const tiled = [];
-  const scatter = (geo, mat, count, reach, place) => {
+  const scatter = (fine, plain, mat, count, near, reach, place) => {
     const tiles = new Map();
     for (let i = 0; i < count; i++) {
       const p = place(i), key = `${Math.floor(p.x / 18)},${Math.floor(p.z / 18)}`;
@@ -163,21 +165,26 @@ export function buildWorld(scene, renderer, map) {
       tiles.get(key).push(at([p.x, 0, p.z], [p.s, p.s * rand(0.75, 1.3), p.s], [0, rand(0, 6.3), 0]));
     }
     for (const list of tiles.values()) {
-      const mesh = new THREE.InstancedMesh(geo, mat, list.length);
-      list.forEach((m, i) => mesh.setMatrixAt(i, m));
-      mesh.receiveShadow = true;
-      mesh.computeBoundingSphere();
-      group.add(mesh);
-      tiled.push({ mesh, reach: reach * Q.reach });
+      const [close, away] = [fine, plain].map((geo) => {
+        const mesh = new THREE.InstancedMesh(geo, mat, 0);
+        mesh.receiveShadow = true;
+        group.add(mesh);
+        return mesh;
+      });
+      close.instanceMatrix = away.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(list.length * 16), 16);
+      close.count = away.count = list.length;
+      list.forEach((m, i) => close.setMatrixAt(i, m));
+      close.computeBoundingSphere();
+      away.boundingSphere = close.boundingSphere;
+      tiled.push({ close, away, near: near * Q.reach, reach: reach * Q.reach });
     }
   };
-  const blade = [];
-  for (let i = 0; i < 7; i++) {
-    const g = new THREE.PlaneGeometry(0.042, 0.5, 1, 3).toNonIndexed(), p = g.attributes.position;
+  const tuft = (blades, parts, wide) => mergeGeometries(Array.from({ length: blades }, (_, i) => {
+    const g = new THREE.PlaneGeometry(0.042, 0.5, 1, parts).toNonIndexed(), p = g.attributes.position;
     const color = new Float32Array(p.count * 3), c = new THREE.Color();
     for (let k = 0; k < p.count; k++) {
       const h = p.getY(k) / 0.5 + 0.5;
-      p.setXYZ(k, p.getX(k) * (1.05 - h) * (Q.plain ? 1.8 : 1), h * (0.34 + i * 0.03) * look.blade.tall, h * h * 0.2);
+      p.setXYZ(k, p.getX(k) * (1.05 - h) * wide, h * (0.34 + i * 0.03) * look.blade.tall, h * h * 0.2);
       c.setHSL(look.blade.hue + 0.08 * (1 - h), look.blade.sat, look.blade.dark + h * look.blade.light).toArray(color, k * 3);
     }
     g.deleteAttribute('uv');
@@ -185,11 +192,11 @@ export function buildWorld(scene, renderer, map) {
     g.applyMatrix4(at([rand(-0.2, 0.2), 0, rand(-0.2, 0.2)], 1, [0, i * 0.9, 0]));
     // Upward normals light the grass like the ground it grows from.
     for (let k = 0, n = g.attributes.normal; k < n.count; k++) n.setXYZ(k, 0, 1, 0);
-    blade.push(g);
-  }
+    return g;
+  }));
   const leafy = () => mine(surface({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.9 }));
   const inside = (x, z) => boxes.some((q) => Math.abs(x - q.x) < q.hx && Math.abs(z - q.z) < q.hz);
-  scatter(mergeGeometries(blade), sway(leafy(), 0.16), Math.round(look.grass * Q.grass), 60, () => {
+  scatter(Q.plain ? tuft(5, 1, 2.2) : tuft(7, 2, 1), Q.plain ? tuft(3, 1, 3.4) : tuft(4, 1, 1.9), sway(leafy(), 0.16), Math.round(look.grass * Q.grass), 20, 60, () => {
     for (;;) {
       const x = rand(-54, 54), z = rand(-54, 54);
       if (map.bare(x, z) < Math.random() * 0.6 && !inside(x, z) && !(pond && Math.hypot(x - pond.x, z - pond.z) < pond.r - 0.6)) return { x, z, s: rand(0.55, 1.15) };
@@ -199,7 +206,8 @@ export function buildWorld(scene, renderer, map) {
   // Tall plants inside the fence hide whoever is in them; more grow outside.
   const rows = [], [gapX, gapZ] = map.rows ?? [0.8, 0.55], outside = Math.round(look.outside * Math.max(0.3, Q.grass));
   for (const c of corn) for (let x = c.x - c.hx; x <= c.x + c.hx; x += gapX) for (let z = c.z - c.hz; z <= c.z + c.hz; z += gapZ) rows.push({ x: x + rand(-0.12, 0.12), z: z + rand(-0.12, 0.12), s: rand(0.85, 1.1) });
-  scatter((map.plant ?? cornStalk)(k), sway(leafy(), 0.03), rows.length + outside, 140, (i) => {
+  const plant = map.plant ?? cornStalk;
+  scatter(plant(k, Q.plain), plant(k, true), sway(leafy(), 0.03), rows.length + outside, 24, 140, (i) => {
     if (i < rows.length) return rows[i];
     for (;;) {
       const x = rand(-LAND, LAND), z = rand(-LAND, LAND);
@@ -239,6 +247,7 @@ export function buildWorld(scene, renderer, map) {
   lampLight.shadow.bias = -0.0004;
   lampLight.shadow.normalBias = 0.06;
   scene.fog = new THREE.FogExp2(0xffffff, look.haze);
+  dome.renderOrder = 3;
   group.add(dome, lampLight, fill);
   sky3.uClear.value = look.clear;
   for (const [u, c] of [[sky3.uDayC, look.day], [sky3.uDuskC, look.dusk], [sky3.uDarkC, look.dark]]) u.value = c.map((v) => new THREE.Vector3(...v));
@@ -273,7 +282,11 @@ export function buildWorld(scene, renderer, map) {
       for (const [o, speed] of k.turning) o.rotation.z += dt * speed;
       setTime(t);
       if (Q.bake && (bakeIn -= dt) <= 0) { bake(); bakeIn = Q.bake; }
-      for (const { mesh, reach } of tiled) mesh.visible = mesh.boundingSphere.center.distanceTo(camera.position) < reach;
+      for (const { close, away, near, reach } of tiled) {
+        const d = close.boundingSphere.center.distanceTo(camera.position);
+        close.visible = d < near;
+        away.visible = !close.visible && d < reach;
+      }
       if (lamps.length < k.lights.length) k.lights.sort((a, b) => Math.hypot(a[0] - camera.position.x, a[2] - camera.position.z) - Math.hypot(b[0] - camera.position.x, b[2] - camera.position.z));
       lamps.forEach((l, i) => l.position.set(...k.lights[i]));
     },

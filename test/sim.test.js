@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as S from '../src/sim.js';
 import { MAPS } from '../src/maps/index.js';
 import { makeKit } from '../src/kit.js';
-import { levelFor } from '../src/quality.js';
+import { levelFor, choose, below } from '../src/quality.js';
 
 const wall = [{ x: 0, z: 0, hx: 10, hz: 1, top: 3 }];
 
@@ -302,6 +302,8 @@ test('a crow sees over walls, and only crouching in corn hides you from it', () 
 
 test('a slow computer gets less to draw', () => {
   assert.deepEqual([levelFor(3), levelFor(3, 4), levelFor(20), levelFor(80), levelFor(Infinity)], ['high', 'medium', 'medium', 'low', 'low']);
+  const fast = () => 'high', slow = () => 'low';
+  assert.deepEqual([choose('medium', 'low', fast), choose('auto', undefined, fast), choose('auto', below('high'), fast), choose('auto', 'medium', slow), choose('junk', 'junk', slow), below('low')], ['medium', 'high', 'medium', 'low', 'low', 'low'], 'your own choice wins, then what a fight has shown');
 });
 
 test('a chicken that has not noticed you is never told where you are', () => {
