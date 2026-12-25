@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as S from '../src/sim.js';
+import { MAPS } from '../src/maps/index.js';
+import { makeKit } from '../src/kit.js';
+import { levelFor } from '../src/quality.js';
 
 const wall = [{ x: 0, z: 0, hx: 10, hz: 1, top: 3 }];
 
@@ -29,7 +32,7 @@ test('waves grow, cap at 60, and bring a boss every fifth', () => {
   assert.equal(S.waveEnemies(1).length, 7);
   assert.equal(S.waveEnemies(100).length, 60);
   for (let w = 1; w <= 40; w++) {
-    assert.equal(S.waveEnemies(w).filter((t) => t === 'boss').length, w % 5 ? 0 : 1);
+    assert.equal(S.waveEnemies(w).filter((t) => S.ENEMIES[t].king).length, w % 5 ? 0 : 1);
     assert.ok(S.waveEnemies(w).every((t) => S.ENEMIES[t]));
   }
 });
@@ -77,7 +80,7 @@ test('xp turns into levels, and each level is worth one golden egg', () => {
 });
 
 test('a save survives a round trip, and a damaged or edited one is made safe', () => {
-  const save = { xp: 5000, best: 9, ranks: { shells: 2, talons: 0, breakfast: 1, pockets: 0, spurs: 5, bones: 0 } };
+  const save = { xp: 5000, best: 9, wins: 1, ranks: { shells: 2, talons: 0, breakfast: 1, pockets: 0, spurs: 5, bones: 0 } };
   assert.deepEqual(S.readSave(JSON.stringify(save)), save);
   for (const bad of [undefined, null, '', '{', 'null', '7', '{"xp":"lots","best":-4,"ranks":null}']) {
     const s = S.readSave(bad);
@@ -168,4 +171,156 @@ test('a wide body does not take a line that clips a corner', () => {
   const crate = [{ x: 0, z: 0, hx: 0.7, hz: 0.7, top: 1.4 }], b = { x: -5, y: 0, z: 0.9 };
   assert.ok(S.clearWalk({ ...b, r: 0.1 }, 10, 0, crate));
   assert.ok(!S.clearWalk({ ...b, r: 0.8 }, 10, 0, crate));
+});
+
+test('every powerup works with every gun, and no gun is simply better', () => {
+  const s = S.baseStats();
+  // Damage per second of steady fire, reloads included, when everything hits one chicken.
+  const steady = (g) => { const a = S.armed(s, g); return (a.damage * a.eggs * a.mag) / (a.mag / a.fireRate + a.reload); };
+  const rate = Object.fromEntries(S.GUNS.map((g) => [g.id, steady(g)]));
+  assert.ok(rate.scatter > rate.blaster && rate.blaster > rate.layer && rate.layer > rate.hush, JSON.stringify(rate));
+  assert.ok(rate.scatter < rate.blaster * 1.6);
+  for (const g of S.GUNS) for (const p of S.POWERUPS) {
+    const more = S.baseStats();
+    for (let i = 0; i < 5; i++) p.apply(more);
+    assert.notDeepEqual(S.armed(more, g), S.armed(s, g), `${p.name} does nothing for ${g.name}`);
+  }
+});
+
+test('coins pays more for a clean kill', () => {
+  assert.deepEqual([S.pay('rotter'), S.pay('rotter', { head: true }), S.pay('rotter', { head: true, sneak: true })], [40, 60, 80]);
+});
+
+test('a thrown egg bounces off a wall, never sinks into one, and comes to rest', () => {
+  const wall = [{ x: 0, z: 0, hx: 0.5, hz: 5, top: 3 }], b = { x: -4, y: 1.4, z: 0, vx: 14, vy: 3, vz: 1, r: 0.1 };
+  let back = false;
+  for (let i = 0; i < 300; i++) {
+    S.bounce(b, wall, 1 / 60);
+    assert.ok(b.x < -0.5 && b.y > 0, `inside the wall or the ground at ${b.x}, ${b.y}`);
+    back ||= b.vx < 0;
+  }
+  assert.ok(back);
+  assert.ok(Math.hypot(b.vx, b.vz) < 0.1 && b.y < 0.2, JSON.stringify(b));
+});
+
+test('the store says why it will not sell', () => {
+  const run = { coins: 100, wave: 1, guns: ['blaster', 'hush'], bag: { bomb: 3, corn: 0 }, hp: 100, maxHp: 100, vest: 0 };
+  const why = Object.fromEntries([...S.GUNS, ...S.GOODS].map((g) => [g.id, S.refusal(g, run)]));
+  assert.deepEqual(why, { blaster: 'Yours', hush: 'Yours', scatter: '800 coins short', layer: '1400 coins short', bomb: 'Bag is full', corn: '', feed: 'You are not hurt', vest: '250 coins short' });
+});
+
+test('corn draws away a chicken that is searching, not one that is on your tail', () => {
+  const bait = { x: 4, z: -8 }, idle = chicken({ yaw: -1.5 }), busy = chicken();
+  S.provoke(busy, player());
+  S.tempt(idle, bait); S.tempt(busy, bait);
+  assert.deepEqual([idle.bait === bait, busy.bait], [true, null]);
+  assert.equal(S.visibility({ ...idle, yaw: 0 }, player(), yard()), 0, 'blind while eating');
+  S.think(idle, player(), yard(), 1 / 60);
+  assert.equal(idle.goal, bait);
+  S.provoke(idle, player());
+  assert.ok(idle.hunt && !idle.bait, 'until you shoot it');
+});
+
+test('stink bomb: carried, dropped, carried again, planted, defused', () => {
+  const site = { x: 0, z: -16 }, b = S.newStink('A', site), carrier = { x: 20, z: 0 };
+  const run = (who, working, s) => { for (let i = 0; i < s * 60 - 0.5; i++) S.tickStink(b, who, working, 1 / 60); return b.state; };
+  assert.equal(run(carrier, false, 1), 'carried');
+  assert.equal(run(null, false, 1), 'dropped', 'killing the carrier drops it');
+  assert.equal(run(null, true, 1), 'dropped', 'needs a moment to make safe');
+  b.state = 'carried'; b.work = 0;
+  assert.equal(run({ x: site.x, z: site.z }, false, S.STINK.plant - 0.1), 'planting');
+  assert.equal(run({ x: site.x, z: site.z }, false, 0.2), 'ticking');
+  run(null, true, S.STINK.defuse - 0.5); run(null, false, 0.1);
+  assert.equal(b.work, 0, 'letting go starts over');
+  assert.equal(run(null, true, S.STINK.defuse + 0.1), 'safe');
+  const late = { ...S.newStink('B', site), state: 'ticking' };
+  for (let i = 0; i < S.STINK.fuse * 60 + 5; i++) S.tickStink(late, null, false, 1 / 60);
+  assert.equal(late.state, 'blown');
+});
+
+test('chicks follow in your footsteps, run from rotten chickens, and are safe at the hen house', () => {
+  const coop = { x: 13.6, z: 9 }, [c, d] = S.newChicks(2, [{ x: -41, z: -4 }, { x: 40, z: 27 }], () => 0), p = { x: c.x, y: 0, z: c.z }, trail = [], reach = S.flowField(S.blockedCells([]), 0, 0);
+  const walk = (to, enemies, s) => { for (let i = 0; i < s * 60; i++) { const l = Math.hypot(to.x - p.x, to.z - p.z) || 1; p.x += ((to.x - p.x) / l) * Math.min(l, 7 / 60); p.z += ((to.z - p.z) / l) * Math.min(l, 7 / 60); trail.unshift({ ...p }); S.tickChicks([c, d], p, trail, enemies, () => true, reach, coop, 1 / 60); } };
+  walk({ x: 0, z: 0 }, [], 6);
+  assert.deepEqual([c.state, d.state], ['follow', 'lost']);
+  assert.ok(Math.hypot(c.x - p.x, c.z - p.z) < 2.5);
+  walk({ x: 0, z: 0 }, [{ x: c.x, z: c.z, r: 0.45, rise: 0, dead: 0 }], 0.01);
+  assert.equal(c.state, 'scared');
+  Object.assign(c, { x: p.x, z: p.z });
+  walk({ x: coop.x - 4, z: coop.z }, [], 4); // stopping short of the ramp is close enough
+  assert.equal(c.state, 'home');
+});
+
+test('the days line up', () => {
+  for (const w of [1, 6, 11]) assert.deepEqual([S.taskOf(w), S.taskOf(w + 4)], ['yard', 'king']);
+  for (let w = 2; w <= 5; w++) assert.ok(S.hoursOf(w)[0] >= S.hoursOf(w - 1)[1]);
+  assert.ok(S.nightAt(S.hoursOf(5)[0]) === 1 && S.nightAt(S.hoursOf(2)[1]) === 0, 'the king comes at night');
+});
+
+for (const map of MAPS) test(`${map.name}: every place a wave sends you to can be reached`, () => {
+  const k = makeKit();
+  map.build(k);
+  const grid = S.blockedCells(k.boxes), reach = S.flowField(grid, map.start.x, map.start.z);
+  assert.deepEqual([Object.keys(map.sites).join(''), map.hideouts.length >= 5], ['ABC', true]);
+  for (const o of [map.start, map.coop, ...Object.values(map.sites), ...map.hideouts]) assert.ok(!grid[S.cellAt(o.x, o.z)] && S.distanceAt(reach, o.x, o.z) < 65535, `${o.x}, ${o.z}`);
+  for (const b of k.boxes) assert.ok(b.hx > 0 && b.hz > 0 && b.top > 0 && Math.max(Math.abs(b.x), Math.abs(b.z)) <= S.ARENA);
+  const open = reach.reduce((n, d) => n + (d < 65535), 0);
+  assert.ok(open > 7000, `${open} of 10000 square metres to move in`);
+});
+
+test('each of the first waves brings something new, and Rotgut ends the run', () => {
+  const seen = new Set(), fresh = (w) => S.waveEnemies(w).filter((t) => !seen.has(t) && seen.add(t));
+  assert.deepEqual([1, 2, 3, 4, 5].map((w) => fresh(w).join()), ['rotter', 'runner', 'spitter', 'stinker', 'boss']);
+  assert.ok(S.waveEnemies(S.LAST_WAVE).includes('rotgut'));
+});
+
+test('a king charges in a straight line: step aside, and a wall leaves him dizzy', () => {
+  const run = (p, wall) => {
+    const c = S.newCharge(), e = { x: 0, z: 0 }, log = [];
+    let stopped = false, closest = 99;
+    for (let i = 0; i < 60 * 12; i++) {
+      S.tickCharge(c, e, c.state === 'aim' && c.left < 0.25 ? p.after : p.before, true, stopped, 1 / 60);
+      if (c.state === 'run') { const x = e.x + (c.x * S.CHARGE.speed) / 60; stopped = x > wall; if (!stopped) e.x = x; e.z += (c.z * S.CHARGE.speed) / 60; }
+      closest = Math.min(closest, Math.hypot(e.x - p.after.x, e.z - p.after.z));
+      if (log.at(-1) !== c.state) log.push(c.state);
+      if (c.state === 'rest' && log.length > 1) break;
+    }
+    return { log, closest };
+  };
+  const aside = { before: { x: 12, z: 0 }, after: { x: 12, z: 5 } };
+  const open = run(aside, 99), blocked = run(aside, 15);
+  assert.deepEqual(open.log, ['rest', 'aim', 'run', 'rest']);
+  assert.ok(open.closest > 4, 'he runs past');
+  assert.deepEqual(blocked.log, ['rest', 'aim', 'run', 'dizzy', 'rest']);
+});
+
+test('a crow sees over walls, and only crouching in corn hides you from it', () => {
+  const env = { night: 0, corn: [{ x: 0, z: 0, hx: 3, hz: 3 }] }, crow = { x: 8, z: 0 };
+  assert.deepEqual([S.crowSees(crow, player(), env), S.crowSees(crow, player({ crouched: true }), env), S.crowSees(crow, player({ x: 9, crouched: true }), env)], [true, false, true]);
+  assert.ok(!S.crowSees({ x: 12, z: 0 }, player(), { ...env, night: 1 }) && S.crowSees({ x: 12, z: 0 }, player(), env), 'sees less far at night');
+});
+
+test('a slow computer gets less to draw', () => {
+  assert.deepEqual([levelFor(3), levelFor(3, 4), levelFor(20), levelFor(80), levelFor(Infinity)], ['high', 'medium', 'medium', 'low', 'low']);
+});
+
+test('a chicken that has not noticed you is never told where you are', () => {
+  const p = player({ x: 40, z: 40, crouched: true }), env = { ...yard(), rumor: { x: -30, z: -30 } };
+  for (let run = 0; run < 20; run++) {
+    const e = chicken({ x: -30, z: -30, search: 0 });
+    for (let i = 0; i < 60 * 30; i++) { S.think(e, p, env, 1 / 60); e.x = e.goal.x; e.z = e.goal.z; }
+    assert.ok(Math.hypot(e.goal.x + 30, e.goal.z + 30) < 19, 'roams around the rumour');
+  }
+});
+
+test('plucking works from behind, on a chicken that has no idea', () => {
+  const e = chicken({ rise: 0, dead: 0 }), behind = player({ z: -10 }), front = player({ z: -6 });
+  assert.deepEqual([S.canPluck(e, behind), S.canPluck(e, front), S.canPluck({ ...e, hunt: true }, behind), S.canPluck(e, player({ z: -12 })), S.canPluck({ ...e, hunt: true, woozy: 1 }, front)], [true, false, false, false, true]);
+});
+
+test('supplies get dearer, guns do not, and a golden sack counts twice', () => {
+  const [bomb, hush] = [S.GOODS[0], S.GUNS[1]];
+  assert.deepEqual([S.priceOf(bomb, 1), S.priceOf(bomb, 11), S.priceOf(hush, 11)], [150, 330, 500]);
+  assert.equal(S.refusal(bomb, { coins: 200, wave: 11, guns: [], bag: {} }), '130 coins short');
+  assert.equal(S.preview(S.baseStats(), S.doubled(S.POWERUPS.find((p) => p.id === 'nest'))).to, '44');
 });

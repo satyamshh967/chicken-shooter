@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { surface } from './quality.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
-const ball = new THREE.SphereGeometry(1, 16, 11);
+export const ball = new THREE.SphereGeometry(1, 16, 11);
 // A feather: a curved leaf along +Z, creased down the middle.
 const quill = new THREE.PlaneGeometry(2, 2, 2, 5).rotateX(-Math.PI / 2).toNonIndexed();
 for (let p = quill.attributes.position, i = 0; i < p.count; i++) {
@@ -11,8 +12,8 @@ for (let p = quill.attributes.position, i = 0; i < p.count; i++) {
   p.setXYZ(i, x * w, -0.35 * Math.abs(x) * w - 0.3 * z * z, z);
 }
 quill.computeVertexNormals();
-const rod = new THREE.CylinderGeometry(1, 1, 1, 7);
-const cone = new THREE.ConeGeometry(1, 1, 7);
+export const rod = new THREE.CylinderGeometry(1, 1, 1, 7);
+export const cone = new THREE.ConeGeometry(1, 1, 7);
 export const eggShape = new THREE.SphereGeometry(1, 12, 9);
 for (let p = eggShape.attributes.position, i = 0; i < p.count; i++) {
   const y = p.getY(i), k = 0.78 - 0.13 * y;
@@ -26,14 +27,14 @@ export function tint(geo, color, matrix) {
   g.deleteAttribute('uv');
   g.applyMatrix4(matrix);
   const c = new THREE.Color(color), n = g.attributes.position.count, a = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) c.toArray(a, i * 3);
+  for (let i = 0; i < a.length; i += 3) { a[i] = c.r; a[i + 1] = c.g; a[i + 2] = c.b; }
   return g.setAttribute('color', new THREE.BufferAttribute(a, 3));
 }
 export const at = (p, s = [1, 1, 1], r = [0, 0, 0]) => new THREE.Matrix4().compose(
   V(...p), new THREE.Quaternion().setFromEuler(new THREE.Euler(...r)), typeof s === 'number' ? V(s, s, s) : V(...s));
 
 // Overlapping feathers laid backwards over an ellipsoid.
-function plumage(out, center, radii, count, size, colors, bald = () => false) {
+export function plumage(out, center, radii, count, size, colors, bald = () => false) {
   for (let i = 0; i < count; i++) {
     const y = 1 - (2 * (i + 0.5)) / count, a = i * 2.39996, q = Math.sqrt(1 - y * y);
     const on = V(q * Math.cos(a), y, q * Math.sin(a));
@@ -55,25 +56,107 @@ function plumage(out, center, radii, count, size, colors, bald = () => false) {
   }
 }
 
+// Placement with +Z pointing along `dir`.
+export const facing = (p, dir, up = [0, 1, 0]) => {
+  const z = V(...dir).normalize(), x = V(...up).cross(z).normalize();
+  return new THREE.Matrix4().makeBasis(x, z.clone().cross(x), z).setPosition(...p);
+};
+// A long feather along +Z, flat side up, drooping by `bend` radians. `torn` is the share of barbs that broke off.
+export function plume(color, len, wide, bend = 0.4, torn = 0.2, n = 12) {
+  const pos = [], col = [], c = new THREE.Color(color), mid = [];
+  for (let i = 0, y = 0, z = 0; i <= n; i++) {
+    mid.push([y, z]);
+    y -= (Math.sin((bend * i) / n) * len) / n;
+    z += (Math.cos((bend * i) / n) * len) / n;
+  }
+  const tri = (shade, points) => { for (const p of points) { pos.push(...p); col.push(c.r * shade, c.g * shade, c.b * shade); } };
+  for (const s of [-1, 1]) for (let i = Math.round(n * 0.15); i < n; i++) {
+    const u = (i + 0.5) / n, w = wide * Math.sin(Math.PI * u ** 0.75) ** 0.55 * (Math.random() < torn ? 0.1 + Math.random() * 0.45 : 0.85 + Math.random() * 0.2);
+    const [y0, z0] = mid[i], [y1, z1] = mid[i + 1], root = [0, y0, z0], tip = [s * w, y1 - w * 0.3, z1 + w * 0.6];
+    const barb = [root, [0, y1, z1], tip, root, tip, [s * w * 0.94, y0 - w * 0.28, z0 + w * 0.5]];
+    tri((0.62 + 0.4 * u) * (0.9 + Math.random() * 0.2), s > 0 ? barb : barb.reverse());
+  }
+  for (let i = 0; i < n - 1; i++) { // the quill
+    const [y0, z0] = mid[i], [y1, z1] = mid[i + 1], a = len * 0.014 * (1 - i / n), b = len * 0.014 * (1 - (i + 1) / n), e = len * 0.006;
+    tri(1.7, [[-a, y0 + e, z0], [-b, y1 + e, z1], [b, y1 + e, z1], [-a, y0 + e, z0], [b, y1 + e, z1], [a, y0 + e, z0]]);
+  }
+  const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)).setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
+}
+// A tapering horn along +Z that hooks down: beaks, claws, spurs, flames.
+export const horn = (color, len, wide, high = wide, hook = 0.3, sides = 8) => {
+  const g = new THREE.ConeGeometry(1, 1, sides, 5).rotateX(Math.PI / 2), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const u = p.getZ(i) + 0.5, k = 1 + 0.6 * u * (1 - u); p.setXYZ(i, p.getX(i) * wide * k, p.getY(i) * high * k - hook * len * u * u, u * len); }
+  g.computeVertexNormals();
+  return tint(g, color, at([0, 0, 0]));
+};
+// A picked bone from a to b, with a double knuckle at each end.
+const bone = (out, a, b, r, color = 0xc9b98e) => {
+  const p = V(...a), d = V(...b).sub(p), len = d.length(), m = facing(a, d.toArray(), Math.abs(d.x) > Math.abs(d.y) ? [0, 1, 0] : [0, 0, 1]);
+  out.push(tint(rod, color, m.clone().multiply(at([0, 0, len / 2], [r, len, r], [Math.PI / 2, 0, 0]))));
+  for (const z of [0, len]) for (const x of [-0.75, 0.75]) out.push(tint(knob, color, m.clone().multiply(at([x * r, 0, z], r * 1.35))));
+};
+const knob = new THREE.SphereGeometry(1, 8, 6);
+// Colours a coloured geometry point by point: fn(point, colour, i) changes the colour.
+export function paint(g, fn) {
+  const p = new THREE.Vector3(), c = new THREE.Color(), xyz = g.attributes.position.array, rgb = g.attributes.color.array;
+  for (let i = 0; i < xyz.length; i += 3) {
+    p.set(xyz[i], xyz[i + 1], xyz[i + 2]);
+    c.setRGB(rgb[i], rgb[i + 1], rgb[i + 2]);
+    fn(p, c, i);
+    rgb[i] = c.r; rgb[i + 1] = c.g; rgb[i + 2] = c.b;
+  }
+  return g;
+}
+// Light a part gives off without a lamp: fn(point, colour, light, normal) sets the light. SKIN and FLASH both show it.
+export function shine(g, fn) {
+  const normals = g.attributes.normal.array, a = new Float32Array(normals.length), light = new THREE.Color(), n = new THREE.Vector3();
+  paint(g, (p, c, i) => {
+    fn(p, c, light.setRGB(0, 0, 0), n.set(normals[i], normals[i + 1], normals[i + 2]));
+    a[i] = light.r; a[i + 1] = light.g; a[i + 2] = light.b;
+  });
+  return g.setAttribute('glow', new THREE.BufferAttribute(a, 3));
+}
+
 const ROT = { feathers: [0x6f7a55, 0x525c42, 0x8b8460, 0x5d5148], skin: 0x86605a, beak: 0x9a7a32, comb: 0x7a1f2e, legs: 0x8f8a4a, eye: 0xc8ff3a };
-const LOOKS = {
+export const LOOKS = {
   hero: { feathers: [0xe4dccd, 0xd6cbb8, 0xebe5da], skin: 0xf0d8c0, beak: 0xffa31a, comb: 0xe0201c, legs: 0xffa31a, eye: 0x120c0a, fat: 1, neck: 1, tail: 1 },
   rotter: { ...ROT, fat: 1, neck: 1, tail: 0.8, bald: 0.45 },
   runner: { ...ROT, feathers: [0x8a5a4a, 0x6b4038, 0xa07a58], fat: 0.7, neck: 1.5, tail: 0.5, bald: 0.85, eye: 0xff8a2a },
   spitter: { ...ROT, feathers: [0x4f6a4a, 0x3d5540, 0x6d8a4a], fat: 1.12, neck: 0.8, tail: 0.6, bald: 0.35, sac: true },
   tank: { ...ROT, feathers: [0x4a4656, 0x38353f, 0x5d5a6a], fat: 1.4, neck: 0.75, tail: 0.7, bald: 0.2, pot: true, eye: 0xff4a2a },
   boss: { ...ROT, feathers: [0x3b2438, 0x55233a, 0x2a2030, 0x6b3a2a], comb: 0xb01528, fat: 1.15, neck: 1.15, tail: 2, bald: 0.3, crown: true, sac: true, eye: 0xff3a1a },
+  stinker: { ...ROT, feathers: [0x7a7440, 0x5a5232, 0x948658], skin: 0xdcb48a, comb: 0x9a4048, eye: 0xffe9a0, glare: 0.95, make: stinkerParts, headAt: [0, 0.93, 0.34], wingAt: [0.57, 0.72, 0.02], legAt: [0.2, 0.44, 0.03], headY: 0.17, hip: 0.55 },
+  rotgut: { ...ROT, feathers: [0x15181c, 0x1c3036, 0x101114, 0x2b2230, 0x3a352e], skin: 0x4a2a2c, beak: 0xb59a5a, comb: 0x7d1420, legs: 0x5d5a40, eye: 0xff5a14, glare: 3, make: rotgutParts, headAt: [0, 1.36, 0.34], wingAt: [0.33, 1.2, 0.12], legAt: [0.17, 0.8, -0.04], headY: 0.42 },
 };
 
-export const SKIN = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, side: THREE.DoubleSide });
-export const FLASH = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, side: THREE.DoubleSide, emissive: 0xfff0c0, emissiveIntensity: 0.3 });
+export const SKIN = surface({ vertexColors: true, roughness: 0.82, side: THREE.DoubleSide });
+export const FLASH = surface({ vertexColors: true, roughness: 0.82, side: THREE.DoubleSide, emissive: 0xfff0c0, emissiveIntensity: 0.3 });
+// A vertex may carry its own light, from shine(). Geometry without any reads as zero.
+SKIN.onBeforeCompile = FLASH.onBeforeCompile = (s) => {
+  s.vertexShader = 'attribute vec3 glow; varying vec3 vGlow;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;');
+  s.fragmentShader = 'varying vec3 vGlow;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vGlow;');
+};
+// Wet skin: glossy, and the light its vertices carry throbs with `beat`. One material per bird, so each has its own pulse.
+function wet() {
+  const m = surface({ vertexColors: true, roughness: 0.34, clearcoat: 0.6, clearcoatRoughness: 0.25, side: THREE.DoubleSide, shadowSide: THREE.BackSide }); // shadows from the far side, or the tight skin shades itself in steps
+  m.beat = { value: 1 };
+  m.onBeforeCompile = (s) => {
+    SKIN.onBeforeCompile(s);
+    s.uniforms.beat = m.beat;
+    s.fragmentShader = 'uniform float beat;\n' + s.fragmentShader.replace('+= vGlow', '+= vGlow * beat');
+  };
+  return m;
+}
 const glow = {};
-const glowMaterial = (hex, power) => (glow[hex + power] ??= new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(power) }));
+const glowMaterial = (hex, power) => (glow[hex + power] ??= new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(hex).multiplyScalar(power) }));
 
 const cache = {};
 function parts(type) {
   if (cache[type]) return cache[type];
   const o = LOOKS[type], rotten = type !== 'hero', f = o.fat;
+  if (o.make) return (cache[type] = o.make(o));
   const body = [], head = [], eyes = [], wing = [], leg = [], sac = [];
   const c = [0, 0.88, 0], rad = [0.4 * f, 0.42 * (0.5 + f / 2), 0.55 * (0.7 + f * 0.3)];
 
@@ -134,6 +217,232 @@ function parts(type) {
   return (cache[type] = merged);
 }
 
+// A gas bag: skin blown up tight, a few feathers standing apart on it, patched and corked. Built around the hips.
+function stinkerParts(o) {
+  const body = [], head = [], eyes = [], wing = [], leg = [], skin = [], hue = new THREE.Color(), n = new THREE.Vector3();
+  const { clamp, smoothstep } = THREE.MathUtils, any = () => new THREE.Vector3().randomDirection();
+  const boils = [[-0.42, 0.0, 0.9, 0.13], [0.5, -0.32, 0.8, 0.11], [0.05, -0.42, 0.9, 0.07], [0.66, 0.2, 0.72, 0.08], [-0.76, -0.32, 0.57, 0.085], [-0.66, 0.42, 0.62, 0.055], [0.12, 0.06, 0.99, 0.05], [-0.18, -0.24, 0.95, 0.04],
+    [0.95, -0.12, -0.25, 0.12], [-0.95, 0.12, -0.3, 0.11], [0.5, 0.5, -0.7, 0.09], [-0.5, 0.25, -0.83, 0.13], [0.35, -0.35, -0.87, 0.1], [-0.5, 0.75, -0.4, 0.07], [0.45, 0.85, -0.25, 0.06]]
+    .map(([x, y, z, r]) => ({ n: V(x, y, z).normalize(), r }));
+  // The skin in direction n: a lumpy balloon, and its colour there, sore around every boil.
+  const on = (n, up = 0) => {
+    const k = 1 + 0.045 * Math.sin(n.x * 4 + 1) * Math.sin(n.y * 5 + n.z * 3) + up;
+    return V(n.x * 0.66 * k, 0.45 + n.y * 0.62 * k, n.z * 0.7 * k);
+  };
+  const tone = (n, c) => {
+    const blot = Math.sin(n.x * 8 + n.y * 3) * Math.sin(n.z * 7 - n.y * 5) + 0.5 * Math.sin(n.x * 19) * Math.sin(n.y * 17 + n.z * 12);
+    c.set(o.skin).lerp(hue.set(0x8d4f66), clamp(blot * 0.9 - 0.15, 0, 0.7)).lerp(hue.set(0xa3a35a), clamp(-blot * 0.8 - 0.1, 0, 0.6));
+    for (const b of boils) { const d = (n.distanceTo(b.n) * 0.64) / b.r; if (d < 2.8) c.lerp(hue.set(0xa8322c), 0.82 * smoothstep(-d, -1.8, -0.8) + 0.12 * smoothstep(-d, -2.8, -1.8)); }
+    return c.multiplyScalar(0.62 + 0.38 * smoothstep(n.y, -0.95, 0.3));
+  };
+  const halo = (n, light) => { for (const b of boils) { const k = 1 - (n.distanceTo(b.n) * 0.64) / b.r / 2.8; if (k > 0) light.add(hue.setRGB(0.2, 0.2, 0.02).multiplyScalar(k * k)); } };
+  // Shapes, colours and lights a grid of points by hand: fn(i, n, colour, light) returns where point i goes. From `rim` on it slopes like the skin.
+  const grow = (g, fn, rim = Infinity) => {
+    const { position: p } = g.attributes, c = new THREE.Color(), light = new THREE.Color(), cs = new Float32Array(p.count * 3), ls = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) { p.setXYZ(i, ...fn(i, n.fromBufferAttribute(p, i), c, light.setRGB(0, 0, 0))); c.toArray(cs, i * 3); light.toArray(ls, i * 3); }
+    g.setAttribute('color', new THREE.BufferAttribute(cs, 3)).setAttribute('glow', new THREE.BufferAttribute(ls, 3)).deleteAttribute('uv').computeVertexNormals();
+    for (let i = rim; i < p.count; i++) g.attributes.normal.setXYZ(i, ...n.set(p.getX(i) / 0.4356, (p.getY(i) - 0.45) / 0.3844, p.getZ(i) / 0.49).normalize());
+    return g.toNonIndexed();
+  };
+  skin.push(grow(new THREE.SphereGeometry(1, 48, 32), (i, n, c, light) => { tone(n, c); halo(n, light); return on(n); }));
+  boils.forEach((b, j) => { // a crooked mound of sore skin that ends in a glowing head
+    const lay = facing([0, 0, 0], b.n, [0.1, 1, 0.2]), side = V(1, 0, 0).applyMatrix4(lay), up = V(0, 1, 0).applyMatrix4(lay);
+    skin.push(grow(new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), (i, q, c, light) => {
+      const row = Math.floor(i / 17), t = [0, 0.16, 0.3, 0.4, 0.46, 0.49, 0.62, 0.8, 1][row], a = Math.atan2(q.z, q.x), top = row < 5;
+      const w = t * 1.75 * b.r * (1 + 0.15 * Math.sin(a * 2 + j * 2) + 0.08 * Math.sin(a * 5 + j)), m = b.n.clone().addScaledVector(side, (Math.cos(a) * w) / 0.64).addScaledVector(up, (-Math.sin(a) * w) / 0.64).normalize();
+      tone(m, c); halo(m, light);
+      if (top) light.copy(c.set(0xa8b012).lerp(hue.set(0xf0ec60), 1 - t / 0.46)).multiplyScalar(0.55 + 0.45 * (1 - t / 0.46)); else c.lerp(hue.set(0x741c1c), 0.55 * smoothstep(-t, -0.8, -0.49));
+      return on(m).addScaledVector(b.n, b.r * (top ? 0.58 + 0.42 * Math.sqrt(1 - (t / 0.47) ** 2) : 0.6 * (1 - smoothstep(t, 0.4, 1)) ** 1.3) - 0.002); // the head sits on the mound like a bead
+    }, 17 * 8));
+  });
+  const vein = (q, way, steps, r) => { // wanders, and forks halfway
+    const path = [];
+    for (let k = 0; k < steps; k++) {
+      path.push(on(q, 0.001));
+      if (r > 0.005 && k === 3) vein(q.clone(), way.clone().addScaledVector(any(), 1.5), 5, 0.0042);
+      q.addScaledVector(way.addScaledVector(any(), 1.1).projectOnPlane(q).normalize(), 0.09 + 0.05 * Math.random()).normalize();
+    }
+    skin.push(tint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path), steps * 2, r, 4), 0x73507e, at([0, 0, 0])));
+  };
+  for (let i = 0; i < 11; i++) vein(any(), any(), 9, 0.0062);
+  const free = (n, r) => boils.every((b) => n.distanceTo(b.n) * 0.64 > b.r * 1.3 + r);
+  for (let i = 0; i < 120; i++) { // each feather stands in its own goose pimple
+    const y = 1 - (2 * (i + 0.5)) / 120, a = i * 2.39996, q = Math.sqrt(1 - y * y), m = V(q * Math.cos(a), y, q * Math.sin(a)).addScaledVector(any(), 0.08).normalize();
+    if (!free(m, 0.01) || (m.z > 0.5 && Math.random() < 0.45)) continue;
+    const dir = V(0, -0.6, -1).projectOnPlane(m).normalize().addScaledVector(m, 0.75).addScaledVector(any(), 0.3);
+    skin.push(tint(cone, 0xc08a72, facing(on(m), m, [0.1, 1, 0.2]).multiply(at([0, 0, 0.008], [0.028, 0.036, 0.028], [Math.PI / 2, 0, 0]))));
+    body.push(plume(o.feathers[i % 3], 0.16 + Math.random() * 0.09, 0.04, 0.9, 0.12, 7).applyMatrix4(facing(on(m), dir, m)));
+  }
+  // A square of feed sack, sewn on where it leaked
+  const patch = new THREE.PlaneGeometry(2, 2, 6, 6), pp = patch.attributes.position, spot = (u, v, up) => on(V(0.3 + u * 0.19 + v * 0.03, 0.42 + v * 0.17, 0.86 - v * 0.09).normalize(), up);
+  for (let i = 0; i < pp.count; i++) pp.setXYZ(i, ...spot(pp.getX(i) * (1 + 0.06 * Math.sin(i * 7)), pp.getY(i) * (1 + 0.06 * Math.sin(i * 5)), 0.014));
+  patch.computeVertexNormals();
+  body.push(paint(tint(patch, 0x9c7a48, at([0, 0, 0])), (q, c) => c.multiplyScalar(0.85 + 0.3 * Math.random())));
+  for (let i = 0; i < 16; i++) {
+    const e = Math.floor(i / 4), k = ((i % 4) + 0.5) / 2 - 1, [u, v] = [[k, 1], [1, k], [k, -1], [-1, k]][e], out = e % 2 ? [u * 0.22, 0] : [0, v * 0.22];
+    const a = spot(u - out[0], v - out[1], 0.026), b = spot(u + out[0], v + out[1], 0.012);
+    body.push(tint(rod, 0x2a1c14, facing(a.clone().lerp(b, 0.5), b.clone().sub(a), [0.3, 0.4, 1]).multiply(at([0, 0, 0], [0.008, a.distanceTo(b), 0.008], [Math.PI / 2, 0, 0]))));
+  }
+  // The cork, and what is left of the tail
+  skin.push(tint(new THREE.TorusGeometry(0.095, 0.035, 7, 16), 0x9c4f58, at([0, 0.47, -0.685], [1, 1, 0.9])));
+  body.push(paint(tint(new THREE.CylinderGeometry(0.1, 0.075, 0.17, 14, 3), 0xc79a62, at([0, 0.475, -0.77], 1, [-Math.PI / 2 + 0.12, 0, 0])), (q, c) => c.multiplyScalar(0.72 + 0.4 * Math.abs(Math.sin(q.x * 90) * Math.sin(q.y * 80 + q.z * 60)))));
+  for (let i = 0; i < 5; i++) body.push(plume(o.feathers[i % 3], 0.42 + 0.1 * Math.sin(i * 4), 0.065, 1.1, 0.25, 10).applyMatrix4(facing([(i - 2) * 0.06, 0.8, -0.55], [(i - 2) * 0.3, 1, -0.45], [0, 0.5, 1])));
+
+  // Head: a small one, holding its breath, and blue in the face from it.
+  const h = V(0, 0.17, 0.11), face = new THREE.SphereGeometry(1, 28, 18), fp = face.attributes.position, cheek = [V(-0.88, -0.3, 0.38).normalize(), V(0.88, -0.3, 0.38).normalize()];
+  const puff = (n) => Math.max(...cheek.map((c) => Math.exp(-((n.distanceTo(c) / 0.6) ** 2))));
+  for (let i = 0; i < fp.count; i++) { n.fromBufferAttribute(fp, i); fp.setXYZ(i, ...n.multiplyScalar(0.1 + 0.095 * puff(n)).add(h)); }
+  face.computeVertexNormals();
+  head.push(paint(tint(face, 0x6d5a88, at([0, 0, 0])), (q, c) => c.lerp(hue.set(0xc9a0a8), smoothstep(puff(n.copy(q).sub(h).normalize()), 0.3, 0.95))), tint(ball, 0x4a3c5c, at([0, 0.03, 0.02], [0.13, 0.1, 0.12])));
+  const { y, z } = h;
+  for (const s of [-1, 1]) { // one eye bulges more, and both lids have given up
+    const r = s < 0 ? 0.056 : 0.044, e = [s * 0.056, y + 0.075, z + 0.055];
+    eyes.push(tint(ball, 0xffffff, at(e, r)));
+    head.push(tint(ball, 0x0a0402, at([e[0] + 0.004, e[1] - 0.008, e[2] + r * 0.9], [r * 0.44, r * 0.44, r * 0.14])));
+    head.push(tint(new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0x5b4a78, at(e, r * 1.12, [0.32, 0, -s * 0.28])));
+  }
+  head.push(tint(cone, 0xc98f2c, at([0, y - 0.005, z + 0.17], [0.055, 0.15, 0.036], [Math.PI / 2 + 0.2, 0, 0])), tint(cone, 0x7d5a20, at([0, y - 0.042, z + 0.155], [0.05, 0.12, 0.03], [Math.PI / 2 - 0.12, 0, 0])));
+  for (let i = 0; i < 3; i++) head.push(tint(ball, o.comb, at([0.025 + i * 0.024, y + 0.115 - i * 0.008, z - i * 0.045], [0.02, 0.06, 0.036], [0, 0, -0.9])));
+  for (let i = 0; i < 60; i++) { // a ruff where the neck should be, its lower row hanging over the skin, and a few hairs
+    const a = i * 0.246, top = i > 51, low = i > 25, dir = top ? any().add(V(0, 1.6, -0.6)) : V(Math.sin(a), low ? 0.1 + 0.3 * Math.random() : 0.7 + 0.5 * Math.random(), Math.cos(a) * 0.9);
+    head.push(plume(o.feathers[i % 3], top ? 0.09 : 0.15, top ? 0.012 : 0.046, low ? 1.3 : 1.7, 0.15, 6).applyMatrix4(facing(top ? [0, y + 0.07, z - 0.05] : [Math.sin(a) * 0.12, low ? 0.02 : 0.045, 0.02 + Math.cos(a) * 0.11], dir, top ? [0, 0, 1] : [0, 1, 0])));
+  }
+
+  // Wings: too short to reach round the bag, so they stick out.
+  wing.push(tint(ball, o.feathers[1], at([0, -0.12, 0], [0.04, 0.15, 0.1])));
+  plumage(wing, [0, -0.12, 0], [0.045, 0.15, 0.1], 40, 0.09, o.feathers);
+  for (let i = 0; i < 5; i++) wing.push(plume(o.feathers[i % 3], 0.26, 0.035, 0.3, 0.3, 8).applyMatrix4(facing([0.01, -0.2, 0.03 - i * 0.03], [0, -1, 0.25 - i * 0.28], [1, 0, 0])));
+  for (const g of wing) g.applyMatrix4(at([0, 0, 0], 1, [0, 0, 1]));
+
+  leg.push(tint(ball, o.skin, at([0, -0.03, 0], [0.085, 0.1, 0.085])), tint(rod, o.legs, at([0, -0.22, 0.01], [0.026, 0.38, 0.026])));
+  for (const a of [-0.55, 0, 0.55, Math.PI]) leg.push(tint(cone, o.legs, at([Math.sin(a) * 0.1, -0.425, Math.cos(a) * 0.1 + 0.02], [0.028, 0.22, 0.024], [Math.PI / 2, 0, -a])));
+
+  for (const g of skin) if (!g.attributes.glow) g.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3));
+  return Object.fromEntries(Object.entries({ body, head, eyes, wing, leg, wet: skin }).map(([k, g]) => [k, mergeGeometries(g)]));
+}
+
+// What the rot left of a prize cockerel: feathers on its right, bones on its left, and its last meal still glowing in between.
+function rotgutParts(o) {
+  const body = [], head = [], eyes = [], wing = [], wingR = [], leg = [], legR = [], guts = [];
+  const { smoothstep } = THREE.MathUtils, BONE = 0xc9b98e, hue = new THREE.Color(), any = () => new THREE.Vector3().randomDirection(), pick = (i) => o.feathers[i % o.feathers.length], straw = [0x6b5426, 0x46371f, 0x7d6a3a, 0x22292a];
+  const lay = (out, g, p, dir, up) => out.push(g.applyMatrix4(facing(p, dir, up)));
+  const tube = (out, points, r, color, n = 14, sides = 6) => out.push(tint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map((p) => V(...p))), n, r, sides), color, at([0, 0, 0])));
+
+  // The trunk is built lying flat (z along the spine), then reared up.
+  const trunk = [], rear = at([0, 0.98, 0.02], 1, [-0.5, 0, 0]), R = [0.35, 0.34, 0.54], wide = (z) => Math.sqrt(1 - (z / 0.54) ** 2);
+  trunk.push(tint(new THREE.SphereGeometry(1, 20, 14, Math.PI * 1.5, Math.PI), 0x3a1f22, at([0, 0, 0], R)));
+  plumage(trunk, [0, 0, 0], [R[0] + 0.01, R[1] + 0.01, R[2] + 0.01], 560, 0.125, o.feathers, (n) => n.x > -0.02 + 0.1 * Math.sin(n.z * 14) * Math.sin(n.y * 11));
+  for (let i = 0; i < 11; i++) { // spine
+    const z = -0.5 + i * 0.095, y = 0.33 * wide(z * 0.8);
+    trunk.push(tint(knob, BONE, at([0.01, y, z], [0.05, 0.045, 0.043])));
+    lay(trunk, horn(BONE, 0.13 - 0.004 * i, 0.017, 0.03, 0.1, 5), [0.01, y + 0.01, z], [0, 1, -0.55], [0, 0, 1]);
+  }
+  for (let i = 0; i < 7; i++) { // ribs: one snapped, one gone below the joint
+    const z = -0.3 + i * 0.112, w = wide(z), end = [-1.35, -1.3, -0.35, -1.3, -1.3, 0.1, -1.3][i], pts = [];
+    for (let a = 1.5; a > end; a -= 0.24) pts.push([0.35 * w * Math.cos(a) * (i === 2 && a < 0.2 ? 1.2 : 1), 0.335 * w * Math.sin(a), z - 0.07 * Math.cos(a)]);
+    tube(trunk, pts, 0.021, BONE, 16, 6);
+    trunk.push(tint(knob, BONE, at(pts.at(-1), 0.03)));
+  }
+  trunk.push(tint(ball, BONE, at([0, -0.33, 0.1], [0.022, 0.07, 0.34], [-0.12, 0, 0])), tint(ball, BONE, at([0, -0.24, 0.36], [0.05, 0.05, 0.1], [-0.9, 0, 0]))); // keel
+  tube(trunk, [[0.26, 0.2, 0.36], [0.17, 0.0, 0.5], [0, -0.17, 0.52], [-0.17, 0.0, 0.5], [-0.24, 0.16, 0.4]], 0.02, BONE); // wishbone
+  trunk.push(tint(ball, BONE, at([0.12, 0.2, -0.4], [0.05, 0.13, 0.2], [0.35, 0, -0.5]))); // hip
+  for (let i = 0; i < 26; i++) { // where the skin tore
+    const a = (i / 26) * Math.PI * 2, y = Math.sin(a), z = Math.cos(a);
+    trunk.push(tint(knob, i % 3 ? 0x5d2226 : 0x7a2f2c, at([0.01 + 0.03 * Math.sin(i * 5), y * 0.335, z * 0.53], [0.03 + 0.012 * Math.sin(i * 3), 0.05, 0.06])));
+  }
+  for (const g of trunk) body.push(g.applyMatrix4(rear));
+
+  // Tail: long, broken sickles, spread so wide that they frame the bird from the front
+  for (let i = 0; i < 36; i++) {
+    const a = ((i % 18) - 8.5) * 0.165 + 0.06 * Math.sin(i * 9), back = i > 17, len = (back ? 1.1 : 1.75) * (0.75 + 0.35 * Math.random()) * (0.75 + 0.25 * Math.cos(a));
+    lay(body, plume(pick(i), len, 0.115, (back ? 1.3 : 0.7) + Math.random() * 0.8, i % 7 === 3 ? 0.92 : 0.28, 22), [Math.sin(a) * 0.12, 0.95 + 0.06 * Math.cos(a), -0.42], [Math.sin(a) * 1.35, Math.cos(a) * (back ? 0.7 : 1.5) + 0.15, back ? -0.9 : -0.2], [0, 0.3, 1]);
+  }
+  for (let i = 0; i < 24; i++) lay(body, plume(straw[i % 4], 0.36 + 0.16 * Math.random(), 0.042, 0.8, 0.3, 10), [-0.04 - 0.28 * Math.random(), 1.24 - 0.22 * Math.random(), -0.05 - 0.35 * Math.random()], [-0.4, -0.5, -0.9], [-0.5, 1, 0]);
+
+  // First prize, some years ago
+  const pin = [-0.17, 1.02, 0.5], face = V(-0.35, 0.05, 1).normalize(), show = facing(pin, face).scale(V(1.25, 1.25, 1.25));
+  for (let i = 0; i < 18; i++) { const a = (i / 18) * Math.PI * 2; body.push(tint(new THREE.CircleGeometry(1, 3), i % 2 ? 0x2f5fae : 0x234a8c, show.clone().multiply(at([Math.cos(a) * 0.07, Math.sin(a) * 0.07, 0.03 + (i % 2) * 0.004], [0.035, 0.03, 0.03], [0, i % 2 ? 0.35 : -0.35, a])))); }
+  body.push(tint(new THREE.CylinderGeometry(0.052, 0.052, 0.02, 18), 0xe9dfc4, show.clone().multiply(at([0, 0, 0.045], 1, [Math.PI / 2, 0, 0]))));
+  for (const [x, y, w, h, r] of [[0.004, 0, 0.012, 0.06, 0], [-0.008, 0.02, 0.01, 0.026, -0.7], [0.004, -0.03, 0.034, 0.01, 0]]) body.push(tint(new THREE.BoxGeometry(w, h, 0.006), 0x8a1c1c, show.clone().multiply(at([x, y, 0.057], 1, [0, 0, r]))));
+  for (const x of [-0.025, 0.028]) body.push(tint(new THREE.PlaneGeometry(0.045, 0.2, 1, 3), x < 0 ? 0x2f5fae : 0x234a8c, show.clone().multiply(at([x, -0.15, 0.02], 1, [0.15, x * 9, x * 5]))));
+
+  // Guts, behind the ribs and out through the gap. The heart is what glows; the rest only lets it through.
+  const way = [], core = V(0.05, 0.02, 0.1);
+  for (let i = 0; i < 40; i++) { const a = i * 0.55; way.push([0.07 + 0.14 * Math.sin(a * 1.7 + 1), -0.13 + 0.11 * Math.sin(a * 2.3), 0.0 + 0.27 * Math.sin(a * 0.93)]); }
+  way.push([0.17, -0.26, -0.12], [0.24, -0.42, -0.1], [0.22, -0.55, 0.01], [0.16, -0.47, 0.11], [0.15, -0.3, 0.13]);
+  const path = new THREE.CatmullRomCurve3(way.map((p) => V(...p))), gut = new THREE.TubeGeometry(path, 260, 0.034, 7), gp = gut.attributes.position, mid = new THREE.Vector3(), q = new THREE.Vector3(), knot = (j) => 0.5 + 0.5 * Math.sin(j * 0.9);
+  for (let i = 0; i < gp.count; i++) { const j = Math.floor(i / 8); path.getPointAt(Math.min(1, j / 260), mid); q.fromBufferAttribute(gp, i).sub(mid).multiplyScalar(0.8 + 0.5 * knot(j)).add(mid); gp.setXYZ(i, q.x, q.y, q.z); }
+  gut.computeVertexNormals();
+  const heart = tint(ball, 0xf4ffb0, at(core, [0.1, 0.12, 0.11])), wall = tint(new THREE.SphereGeometry(1, 16, 12, Math.PI * 1.5, Math.PI), 0x1f3a12, at([0.005, 0, 0], [0.315, 0.305, 0.49]));
+  guts.push(paint(tint(gut, 0, at([0, 0, 0])), (p, c) => c.set(0xa8685c).lerp(hue.set(0x6d7a34), 0.5 + 0.5 * Math.sin(p.x * 40 + p.z * 25))), heart, wall);
+  for (let i = 0; i < 6; i++) { const z = -0.28 + i * 0.12, w = wide(z); tube(guts, [1.4, 0.7, 0, -0.7, -1.3].map((a) => [-0.3 * w * Math.cos(a), 0.29 * w * Math.sin(a), z - 0.06 * Math.cos(a)]), 0.017, 0xb8ad7c, 12, 5); } // the far ribs, from inside
+  const wetGuts = shine(mergeGeometries(guts), (p, c, light, n) => {
+    const d = p.distanceTo(core), k = Math.max(0, 1 - d / 0.5);
+    if (d < 0.125) light.setRGB(0.5, 1.5, 0.2);
+    else light.setRGB(0.1 + 0.45 * c.r, 0.75 + c.g, 0.08 + 0.2 * c.b).multiplyScalar(0.05 + 1.35 * k * k * (0.35 + 0.65 * Math.abs(q.copy(core).sub(p).dot(n)) / d));
+  }).applyMatrix4(rear);
+
+  // Neck and head. The skull hangs forward like a vulture's.
+  const neck = [[0, -0.04, -0.02], [0, 0.07, 0.03], [0, 0.17, 0.03], [0, 0.26, 0.0], [0, 0.34, 0.02], [0, 0.4, 0.09]], h = [0, 0.42, 0.2], [, y, z] = h;
+  neck.forEach((p, i) => { head.push(tint(knob, BONE, at(p, [0.062, 0.05, 0.062]))); lay(head, horn(BONE, 0.1, 0.018, 0.028, 0.2, 5), p, [0, 0.35, -1], [0, 1, 0]); if (i) tube(head, [neck[i - 1], p], 0.036, 0x8d7f5c, 1, 6); });
+  for (let i = 0; i < 40; i++) { // hackles down the right side and the back
+    const k = Math.random(), a = -0.35 - Math.random() * 2.5, p = [Math.sin(a) * 0.07, 0.02 + k * 0.4, -0.02 + Math.cos(a) * 0.06 + k * 0.1];
+    lay(head, plume(straw[i % 4], 0.24 + 0.18 * Math.random(), 0.036, 1.1, 0.25, 9), p, [Math.sin(a) * 0.9, -0.35, Math.cos(a) * 0.9 - 0.2], [0, 1, 0]);
+  }
+  head.push(tint(ball, BONE, at(h, [0.145, 0.15, 0.185])), tint(new THREE.SphereGeometry(1, 16, 12, Math.PI * 1.5, Math.PI), o.skin, at(h, [0.158, 0.162, 0.196])));
+  plumage(head, h, [0.155, 0.16, 0.192], 130, 0.06, o.feathers, (n) => n.x > -0.12 || n.z > 0.5);
+  lay(head, horn(o.beak, 0.36, 0.085, 0.075, 0.28, 10), [0, y - 0.015, z + 0.13], [0, -0.06, 1]);
+  lay(head, horn(0x8d7440, 0.27, 0.06, 0.035, -0.1, 8), [0.012, y - 0.085, z + 0.1], [0.12, -0.62, 1]); // the jaw hangs
+  for (let i = 0; i < 13; i++) { const s = i % 2 ? 1 : -1, k = 0.03 + Math.floor(i / 2) * 0.036; if (i !== 5) lay(head, horn(0xe2d6b0, 0.022 + 0.022 * Math.random(), 0.01, 0.01, 0, 5), [s * (0.074 - k * 0.17), y - 0.04 - k * k * 0.9, z + 0.14 + k], [s * 0.5 * (Math.random() - 0.3), -1, 0.7 * (Math.random() - 0.4)], [0, 0, 1]); } // hen's teeth
+  // Left: an empty socket. Right: an eye on fire.
+  const out = [0.72, 0.1, 0.7], sock = [0.088, y + 0.035, z + 0.1];
+  head.push(tint(ball, 0x060403, facing(sock, out).scale(V(0.066, 0.07, 0.03))), tint(new THREE.TorusGeometry(0.07, 0.019, 6, 16), 0xe6dab8, facing(sock, out).multiply(at([0, 0, 0.012], [1, 1.06, 1]))));
+  tube(head, [[0.1, y - 0.04, z + 0.13], [0.14, y - 0.06, z + 0.02], [0.13, y - 0.02, z - 0.1]], 0.014, BONE, 8, 5);
+  const e = [-0.1, y + 0.04, z + 0.115];
+  eyes.push(paint(tint(ball, 0, at(e, [0.058, 0.062, 0.05])), (p, c) => c.setRGB(1, 3.4, 5)));
+  for (let i = 0; i < 9; i++) { const g = horn(0, 0.12 + 0.17 * Math.random(), 0.026, 0.02, -0.4, 6); lay(eyes, paint(g, (p, c) => c.setRGB(1, 2.8, 3).lerp(hue.setRGB(0.32, 0.1, 0), smoothstep(p.z, 0.0, 0.17))), [e[0] - 0.02 + 0.01 * (i - 4), e[1] + 0.02, e[2] - 0.015], [-0.45 + 0.17 * (i - 4), 1, -0.6 + 0.35 * Math.sin(i * 4)], [0, 1, 1]); }
+  head.push(tint(ball, 0x0a0402, at([e[0] - 0.006, e[1], e[2] + 0.045], [0.014, 0.036, 0.014])), tint(ball, 0x1c1210, at([-0.095, y + 0.1, z + 0.14], [0.1, 0.026, 0.045], [0, -0.5, -0.5])));
+  for (let i = 0; i < 5; i++) lay(head, horn(o.comb, 0.2 - 0.02 * Math.abs(i - 1) - (i === 3 ? 0.09 : 0), 0.022, 0.05, 0.25, 6), [-0.02, y + 0.12 - i * 0.012, z + 0.1 - i * 0.06], [-0.25, 1, -0.3 * i + 0.2], [0, 0, 1]);
+  head.push(tint(ball, o.comb, at([-0.045, y - 0.2, z + 0.1], [0.026, 0.12, 0.035], [0.1, 0, 0.1])));
+  // The crown has been stepped on
+  const crown = [], gold = (g) => paint(g, (p, c) => c.lerp(hue.set(0x4f6a52), 0.5 * Math.max(0, Math.sin(p.x * 60) * Math.sin(p.z * 50 + p.y * 40))));
+  crown.push(tint(new THREE.CylinderGeometry(0.17, 0.155, 0.07, 22, 2, true, 0.5, 5.2), 0xa87a26, at([0, 0, 0])));
+  for (let i = 0; i < 7; i++) { const a = 0.75 + i * 0.8, stub = i === 2 || i === 5; lay(crown, horn(0xc08e2c, stub ? 0.05 : 0.17, 0.042, 0.016, i === 4 ? 0.9 : 0.05, 6), [Math.sin(a) * 0.166, 0.02, Math.cos(a) * 0.166], [Math.sin(a) * 0.25, 1, Math.cos(a) * 0.25], [Math.sin(a), 0, Math.cos(a)]); }
+  for (const g of crown) head.push(gold(g.applyMatrix4(at([0.045, y + 0.14, z - 0.015], 1, [-0.05, 0.3, -0.36]))));
+
+  // Wings, both built for the left side: this one is bones and a few rags
+  const elbow = [0.1, -0.27, -0.2], wrist = [0.17, -0.45, 0.1], tip = [0.2, -0.72, -0.1];
+  bone(wing, [0, 0, 0], elbow, 0.026); bone(wing, elbow, wrist, 0.02); bone(wing, [0.12, -0.24, -0.15], [0.19, -0.41, 0.09], 0.013); bone(wing, wrist, tip, 0.018); bone(wing, wrist, [0.21, -0.57, 0.1], 0.012);
+  for (let i = 0; i < 7; i++) { const k = i / 6; lay(wing, plume(pick(i), 0.3 + 0.22 * k, 0.045, 0.4, 0.5, 12), [0.1 + 0.1 * k, -0.3 - 0.4 * k, -0.15 + 0.1 * Math.sin(k * 3)], [0.1, -1, -0.55 - 0.3 * Math.sin(i * 3)], [1, 0.2, 0]); }
+  wingR.push(tint(ball, pick(0), at([0.05, -0.17, -0.05], [0.075, 0.27, 0.24])));
+  plumage(wingR, [0.05, -0.17, -0.05], [0.085, 0.28, 0.25], 130, 0.12, o.feathers);
+  for (let i = 0; i < 11; i++) lay(wingR, plume(pick(i), 0.72 - 0.03 * i, 0.06, 0.45, 0.32, 16), [0.09, -0.24 - 0.012 * i, 0.12 - i * 0.034], [0.22, -1, 0.12 - i * 0.12], [1, 0.25, 0]);
+
+  // Legs: a drumstick picked clean on the left
+  const foot = (out, color, r) => {
+    for (const a of [-0.55, 0, 0.55, Math.PI]) {
+      const l = a > 3 ? 0.1 : 0.15, d = [Math.sin(a), 0, Math.cos(a)], j = [d[0] * l, -0.765, d[2] * l + 0.03];
+      bone(out, [0, -0.75, 0.03], j, r, color);
+      lay(out, horn(0x1c1814, 0.12, 0.022, 0.022, 0.35, 6), j, [d[0], 0.12, d[2]]);
+    }
+    lay(out, horn(0x2a241c, 0.15, 0.024, 0.024, -0.35, 6), [0, -0.52, -0.05], [0, 0.1, -1]); // spur
+  };
+  bone(leg, [0, 0.02, 0.06], [0.02, -0.37, -0.09], 0.036); bone(leg, [0.02, -0.37, -0.09], [0, -0.74, 0.03], 0.026); foot(leg, BONE, 0.018);
+  legR.push(tint(ball, pick(1), at([0, -0.12, 0.0], [0.12, 0.25, 0.15], [0.3, 0, 0])), tint(rod, o.legs, at([0, -0.55, -0.03], [0.032, 0.42, 0.032], [-0.3, 0, 0])));
+  plumage(legR, [0, -0.12, 0], [0.13, 0.26, 0.16], 110, 0.1, o.feathers); foot(legR, o.legs, 0.022);
+
+  // The guts light whatever is near them, and years of dirt brown everything unevenly. `by` is where the part hangs.
+  const lamp = core.clone().applyMatrix4(rear), to = new THREE.Vector3();
+  const aged = (g, [bx, by, bz] = [0, 0, 0]) => shine(mergeGeometries(g), (p, c, light, n) => {
+    const grime = 1 - 0.55 * Math.max(0, Math.sin(p.x * 31 + p.y * 19) * Math.sin(p.y * 23 - p.z * 27));
+    c.setRGB(c.r * grime, c.g * grime * (0.4 + 0.6 * grime), c.b * grime * grime);
+    const d = to.set(lamp.x - p.x - bx, lamp.y - p.y - by, lamp.z - p.z - bz).length(), k = Math.max(0, 1 - d / 0.62);
+    if (k) light.setRGB(0.2, 0.95, 0.1).multiplyScalar(k * k * (0.1 + 0.9 * Math.max(0, to.dot(n) / d)) * (0.12 + c.g));
+  });
+  const [hx, hy, hz] = o.headAt, [wx, wy, wz] = o.wingAt, [lx, ly, lz] = o.legAt;
+  return { body: aged(body), head: aged(head, [hx, hy, hz]), eyes: mergeGeometries(eyes), wing: aged(wing, [wx, wy, wz]), wingR: aged(wingR, [9, 0, 0]), leg: aged(leg, [lx, ly, lz]), legR: aged(legR, [9, 0, 0]), wet: wetGuts };
+}
+
 export function makeChicken(type) {
   const g = parts(type), o = LOOKS[type], root = new THREE.Group(), skins = [];
   const mesh = (geo, x = 0, y = 0, z = 0, material = SKIN) => {
@@ -143,64 +452,35 @@ export function makeChicken(type) {
     if (material === SKIN) skins.push(m);
     return m;
   };
-  const head = mesh(g.head, 0, 1.12, 0.34);
-  head.add(mesh(g.eyes, 0, 0, 0, type === 'hero' ? SKIN_DARK : glowMaterial(o.eye, 2.2)));
-  const wingL = mesh(g.wing, 0.36 * o.fat, 1.08, 0.1), wingR = mesh(g.wing, -0.36 * o.fat, 1.08, 0.1);
+  const { headAt = [0, 1.12, 0.34], wingAt: [wx, wy, wz] = [0.36 * o.fat, 1.08, 0.1], legAt: [lx, ly, lz] = [0.17 * o.fat, 0.57, 0], headY = 0.42 * o.neck + 0.06 } = o;
+  const head = mesh(g.head, ...headAt);
+  head.add(mesh(g.eyes, 0, 0, 0, type === 'hero' ? SKIN_DARK : glowMaterial(o.eye, o.glare ?? 2.2)));
+  const wingL = mesh(g.wing, wx, wy, wz), wingR = mesh(g.wingR ?? g.wing, -wx, wy, wz);
   wingR.scale.x = -1;
-  const legL = mesh(g.leg, 0.17 * o.fat, 0.57, 0), legR = mesh(g.leg, -0.17 * o.fat, 0.57, 0);
-  root.add(mesh(g.body), head, wingL, wingR, legL, legR);
+  const legL = mesh(g.leg, lx, ly, lz), legR = mesh(g.legR ?? g.leg, -lx, ly, lz);
+  const body = mesh(g.body);
+  root.add(body, head, wingL, wingR, legL, legR);
   if (g.sac) root.add(mesh(g.sac, 0, 0, 0, SAC));
-  return { root, head, headY: 0.42 * o.neck + 0.06, wingL, wingR, legL, legR, skins };
-}
-const SAC = new THREE.MeshPhysicalMaterial({ color: 0x8fbf2a, emissive: 0x4c8a08, emissiveIntensity: 0.75, roughness: 0.25, clearcoat: 1 });
-const SKIN_DARK = new THREE.MeshStandardMaterial({ color: 0x100a08, roughness: 0.1 });
-
-// First-person egg blaster, pointing down -Z.
-export function makeBlaster() {
-  const root = new THREE.Group();
-  const brass = new THREE.MeshStandardMaterial({ color: 0xd9a441, metalness: 1, roughness: 0.28 });
-  const steel = new THREE.MeshStandardMaterial({ color: 0x4a4f57, metalness: 1, roughness: 0.38 });
-  const paint = new THREE.MeshPhysicalMaterial({ color: 0xb3261e, roughness: 0.45, clearcoat: 0.8, clearcoatRoughness: 0.2 });
-  const wood = new THREE.MeshStandardMaterial({ color: 0x6e4424, roughness: 0.6 });
-  const glass = new THREE.MeshPhysicalMaterial({ color: 0xcfe8f0, roughness: 0.05, transparent: true, opacity: 0.22, clearcoat: 1, depthWrite: false });
-  const shell = new THREE.MeshStandardMaterial({ color: 0xfff3dc, roughness: 0.5 });
-  const add = (geo, mat, p, r = [0, 0, 0], s = 1) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(...p); m.rotation.set(...r); m.scale.setScalar(s);
-    root.add(m);
-    return m;
+  const bird = { root, head, headY, wingL, wingR, legL, legR, skins };
+  if (o.hip) { // the stinker swells from the hips, and takes its head and wings along
+    body.position.y = o.hip;
+    body.add(head, wingL, wingR);
+    bird.belly = body;
+  }
+  if (!g.wet) return bird;
+  // Boils and guts throb by themselves, harder the more the body swells.
+  const skin = mesh(g.wet, 0, 0, 0, wet());
+  skin.castShadow = skin.receiveShadow = true;
+  body.add(skin);
+  let phase = Math.random() * 9, last = performance.now();
+  skin.onBeforeRender = () => {
+    const now = performance.now(), swell = Math.max(0, body.scale.x - 1);
+    phase += Math.min(0.1, (now - last) / 1000) * (3.5 + swell * 70);
+    last = now;
+    skin.material.beat.value = 0.75 + 0.35 * Math.sin(phase) + swell * 3;
+    skin.material.emissive.set(body.material === FLASH ? 0x54503f : 0); // flashes with the rest when hit
   };
-  const side = [-Math.PI / 2, 0, 0];
-  const bore = [[0.03, 0], [0.034, 0.02], [0.034, 0.26], [0.04, 0.29], [0.06, 0.36], [0.062, 0.37], [0.054, 0.37], [0.03, 0.29]];
-  add(new THREE.LatheGeometry(bore.map((p) => new THREE.Vector2(...p)), 28), brass, [0, 0.01, -0.12], side);
-  add(new THREE.CircleGeometry(0.031, 20), new THREE.MeshBasicMaterial({ color: 0x080504 }), [0, 0.01, -0.411]);
-  for (const z of [-0.17, -0.27, -0.37]) add(new THREE.TorusGeometry(0.037, 0.007, 8, 24), steel, [0, 0.01, z]);
-  add(new RoundedBoxGeometry(0.082, 0.105, 0.27, 4, 0.018), paint, [0, 0, 0]);
-  add(new RoundedBoxGeometry(0.088, 0.022, 0.24, 3, 0.008), steel, [0, -0.045, 0]);
-  add(new RoundedBoxGeometry(0.05, 0.05, 0.18, 4, 0.02), wood, [0, -0.045, -0.22]);
-  add(new RoundedBoxGeometry(0.046, 0.14, 0.06, 4, 0.02), wood, [0, -0.105, 0.075], [0.35, 0, 0]);
-  add(new RoundedBoxGeometry(0.052, 0.09, 0.2, 4, 0.022), wood, [0, -0.025, 0.21], [0.12, 0, 0]);
-  add(new THREE.TorusGeometry(0.03, 0.005, 6, 16), steel, [0, -0.075, 0.01], [0, Math.PI / 2, 0]);
-  add(new THREE.CylinderGeometry(0.05, 0.036, 0.03, 24), brass, [0, 0.065, 0.02]);
-  add(new THREE.SphereGeometry(0.078, 28, 18), glass, [0, 0.14, 0.02]).renderOrder = 2;
-  add(new THREE.TorusGeometry(0.079, 0.005, 8, 32), brass, [0, 0.14, 0.02], [Math.PI / 2, 0, 0]);
-  add(new THREE.CylinderGeometry(0.022, 0.022, 0.012, 20), brass, [-0.044, 0.018, 0.06], [0, 0, Math.PI / 2]);
-  add(new THREE.CircleGeometry(0.018, 20), new THREE.MeshBasicMaterial({ color: 0xffe2a0 }), [-0.0505, 0.018, 0.06], [0, -Math.PI / 2, 0]);
-  for (let i = 0; i < 3; i++) add(ball, paint, [0, 0.055 + (i === 1 ? 0.006 : 0), -0.3 - i * 0.016], [0, 0, 0], 0.011);
-  const eggs = [[0, 0.09, 0.02], [0.034, 0.105, 0.035], [-0.034, 0.105, 0.03], [0.002, 0.108, -0.018], [0.02, 0.143, 0.0], [-0.024, 0.146, 0.012], [0.005, 0.145, 0.05], [0.0, 0.18, 0.02]]
-    .map((p, i) => add(eggShape, shell, p, [i, i * 2, i * 3], 0.024));
-
-  const white = LOOKS.hero.feathers;
-  const arm = (p, r) => {
-    const g = [tint(ball, white[0], at([0, 0, 0.26], [0.05, 0.045, 0.31]))];
-    plumage(g, [0, 0, 0.26], [0.05, 0.046, 0.32], 420, 0.036, white);
-    for (let i = 0; i < 4; i++) g.push(tint(ball, white[i % 3], at([-0.03 + i * 0.02, 0.012 + 0.01 * Math.sin(i), -0.055], [0.014, 0.017, 0.06], [0.35, (i - 1.5) * -0.12, 0])));
-    const m = new THREE.Mesh(mergeGeometries(g), SKIN);
-    m.position.set(...p); m.rotation.set(...r);
-    root.add(m);
-    return m;
-  };
-  arm([0.03, -0.125, 0.12], [0.5, 0.35, 0.2]);
-  const left = arm([-0.03, -0.085, -0.2], [0.62, -0.6, -0.3]);
-  return { root, eggs, left, muzzle: V(0, 0.01, -0.5) };
+  return bird;
 }
+const SAC = surface({ color: 0x8fbf2a, emissive: 0x4c8a08, emissiveIntensity: 0.75, roughness: 0.25, clearcoat: 1 });
+const SKIN_DARK = surface({ color: 0x100a08, roughness: 0.1 });

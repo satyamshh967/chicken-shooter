@@ -53,6 +53,19 @@
   #ammo { right: 24px; width: 214px; text-align: right; }
   #ammo .big { font-size: 52px; } #ammo small { font-size: 18px; opacity: .8; }
   #ammo .bar { height: 11px; margin-top: 5px; } .shells { background: #fff3dc !important; transition: none !important; }
+  #ammo #coins { float: left; font: 17px "Bowlby One", Impact, sans-serif; color: var(--yolk); } #coins::after { content: " coins"; font-size: 12px; }
+  #gunName { display: block; font-size: 15px; } #bag { position: absolute; right: 0; bottom: calc(100% + 12px); padding: 3px 10px; border-radius: 5px; background: #1a0d0ab8; font-size: 16px; white-space: nowrap; }
+  #bag i { font-style: normal; opacity: .65; } #bag b { color: var(--yolk); margin-right: 8px; } #bag b:last-child { margin: 0; }
+  .bar.tin { height: 7px; margin-top: 4px; border: 0; background: none; } .tin b { background: linear-gradient(#dfe6ea, #8b969d); border-radius: 3px; }
+  #scope { position: absolute; inset: 0; background: radial-gradient(circle at center, #0000 0 38vh, #1a0d06 38.4vh 40vh, #b8842c 40vh 41.4vh, #0c0503 41.8vh); }
+  #scope::before, #scope::after { content: ""; position: absolute; background: #1a0d06b0; } #scope::before { left: 50%; top: 12vh; bottom: 12vh; width: 1px; } #scope::after { top: 50%; left: calc(50% - 38vh); width: 76vh; height: 1px; }
+  #goal { font-size: 17px; color: var(--yolk); width: fit-content; margin: 3px auto 0; padding: 1px 12px; border-radius: 5px; background: #1a0d0ab8; } #goal:empty { visibility: hidden; }
+  .pin { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; font-size: 13px; line-height: 1.1; opacity: .92; }
+  .pin b { padding: 3px 9px 4px; border-radius: 6px; background: #1a0d0ac4; border: 2px solid var(--yolk); font: 17px/1.15 "Bowlby One", Impact, sans-serif; } .pin.urgent b { border-color: #ff4a30; color: #ff8a70; }
+  #use { position: absolute; left: 50%; top: 58%; translate: -50%; display: flex; align-items: center; gap: 12px; font-size: 19px; }
+  #use i { width: 38px; height: 38px; border-radius: 50%; background: conic-gradient(var(--yolk) var(--done), #1a0d0ac4 0); mask: radial-gradient(circle, #0000 11px, #000 12px); }
+  #feed { position: absolute; left: calc(50% + 90px); top: calc(50% + 34px); display: flex; flex-direction: column; font-size: 16px; line-height: 1.35; } #feed div { opacity: 0; } #feed b { color: var(--yolk); }
+  .num small { font-size: .62em; }
   #perks { position: absolute; left: 24px; bottom: 172px; display: flex; flex-wrap: wrap; gap: 6px; width: 250px; }
   #perks span { background: #1a0d0ab8; border-radius: 9px; padding: 3px 8px; font-size: 17px; }
   #perks b { font-size: 14px; color: var(--yolk); }
@@ -88,7 +101,7 @@
   .nest:not([aria-disabled=true]):hover .next, .nest:not([aria-disabled=true]):focus-visible .next { background: #ffc53a80; }
   .nest[aria-disabled=true] { cursor: default; }
   .next { outline: 2px solid var(--yolk); outline-offset: 1px; }
-  #pause, #dead, #upgrade { justify-content: safe center; align-items: center; text-align: center; background: #1a0808b8; backdrop-filter: blur(5px); }
+  #pause, #dead, #won, #upgrade { justify-content: safe center; align-items: center; text-align: center; background: #1a0808b8; backdrop-filter: blur(5px); }
   .screen h2 { font-size: clamp(34px, 5vw, 66px); color: var(--yolk); text-shadow: 0 4px 0 #5c120d; }
   .screen > p { margin: 14px 0 26px; font-size: 18px; }
   dl { display: grid; grid-template-columns: auto max-content auto 1fr; gap: 7px 14px; margin-top: 28px; font-size: 15px; text-align: left; }
@@ -108,12 +121,33 @@
   .sack { position: relative; width: 236px; min-height: 312px; padding: 40px 18px 20px; display: flex; flex-direction: column; align-items: center; color: var(--ink); background: repeating-linear-gradient(0deg, #0000 0 3px, #7a5a2412 3px 4px), repeating-linear-gradient(90deg, #0000 0 3px, #7a5a2412 3px 4px), #ecd9ac; border-radius: 10px 10px 22px 22px; box-shadow: 0 16px 30px #0009, inset 0 0 34px #8f6a2b59; transition: transform .16s cubic-bezier(.2, .8, .3, 1); }
   .sack::before { content: ""; position: absolute; left: 0; right: 0; top: 16px; border-top: 4px dashed var(--red); }
   .sack:hover, .sack:focus-visible { transform: translateY(-12px) rotate(-1deg); }
+  .sack.gold { background-color: #ffcf4d; box-shadow: 0 0 0 3px #fff3c4, 0 0 34px #ffb21a99; } .sack.gold footer { background: #7a4a08; }
   .sack .icon { font-size: 66px; line-height: 1.15; }
   .sack h3 { font-size: 23px; color: var(--red); margin: 8px 0 10px; }
   .sack div { flex: 1; font-size: 17px; line-height: 1.3; }
   .sack p { margin: 10px 0 14px; font-size: 15px; line-height: 1.3; }
   .sack p b { font: 22px/1.3 "Bowlby One", Impact, sans-serif; color: var(--red); }
   .sack footer { width: calc(100% + 36px); padding: 7px; background: var(--red); color: var(--cream); font-size: 15px; }
+  .sack.taken { transform: translateY(-12px); box-shadow: 0 0 0 5px var(--yolk), 0 16px 30px #0009; }
+  .sack:disabled { cursor: default; } .sack:disabled:not(.taken) { opacity: .35; transform: none; }
+
+  /* The store is a timber shelf, and every price is a cardboard tag. */
+  #upgrade h2 { font-size: clamp(30px, 3.6vw, 50px); } #upgrade > p { margin: 8px 0 16px; }
+  #store { margin: 22px 0 20px; padding: 12px 16px 16px; border: 7px solid #e9dcc2; background: repeating-linear-gradient(0deg, #0000 0 58px, #1d0e08 58px 61px), linear-gradient(#5a3420, #3a2012); box-shadow: 0 18px 36px #0009; }
+  #store header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; } #store header h3 { font-size: 22px; }
+  #purse { font-size: 24px; color: var(--yolk); }
+  #shelf { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+  .good { position: relative; width: 156px; padding: 0 0 38px; display: flex; flex-direction: column; text-align: center; border-radius: 4px; background: #2a160c; box-shadow: inset 0 -9px 0 #6b3d20, 0 5px 0 #1a0a05; }
+  .good img { width: 100%; aspect-ratio: 1.6; border-radius: 4px 4px 0 0; }
+  .good h3 { font-size: 15px; } .good small { padding: 0 6px; border-radius: 8px; background: var(--yolk); color: var(--ink); }
+  .good p { flex: 1; padding: 5px 8px 6px; font-size: 12.5px; line-height: 1.3; }
+  .tag { position: absolute; left: 50%; bottom: 7px; translate: -50%; max-width: 146px; padding: 4px 12px; white-space: nowrap; font-size: 13px; color: var(--ink); background: #f0deb2; border-radius: 3px 3px 9px 9px; box-shadow: 0 2px 5px #0009; }
+  .good:not([aria-disabled=true]) .tag { background: var(--yolk); } .good:not([aria-disabled=true]):hover { background: #45260f; }
+  .good[aria-disabled=true] { cursor: default; } .good[aria-disabled=true] img, .good[aria-disabled=true] p { opacity: .5; }
+  .go:disabled { opacity: .4; cursor: default; }
+  .good img { mix-blend-mode: lighten; }
+  @media (max-height: 800px) { #upgrade h2 { font-size: 30px; } #upgrade > p { margin: 4px 0 10px; } #store { margin: 14px 0 12px; padding-block: 8px 12px; } #store header { margin-bottom: 6px; } }
+  @media (max-height: 960px) { .sack { min-height: 236px; padding: 28px 18px 12px; } .sack .icon { font-size: 40px; } .sack p { margin: 4px 0 8px; } .sack h3 { margin: 2px 0 4px; font-size: 20px; } .go { padding-block: 15px 16px; } #upgrade { padding-block: 14px; } }
   .sack kbd { position: absolute; left: 12px; top: 28px; font: 18px "Bowlby One", Impact, sans-serif; opacity: .55; }
 </style>
 </head>
@@ -122,30 +156,36 @@
 <div id="vignette"></div>
 <div id="hurt"></div>
 <div id="hud" hidden>
+  <div id="scope" hidden></div>
   <div id="cross"><i></i><i></i><i></i><i></i></div>
   <svg id="marker" viewBox="0 0 30 30"><path d="M3 3l7 7M27 3l-7 7M3 27l7-7M27 27l-7-7"/></svg>
+  <div id="feed"></div>
   <div id="from"></div>
-  <div id="wave"><div class="big" id="waveNo"></div><div id="left"></div><div id="sight"><svg viewBox="0 0 48 30" aria-hidden="true"><g id="lids"><path d="M2 15Q24 -9 46 15Q24 39 2 15Z"/><circle cx="24" cy="15" r="7.5"/></g></svg><span id="seen"></span></div><div id="boss" hidden>Rooster King<div class="bar"><b id="bossBar"></b></div></div></div>
+  <div id="use" hidden><i></i><span id="useText"></span></div>
+  <div id="wave"><div class="big" id="waveNo"></div><div id="left"></div><div id="goal"></div><div id="sight"><svg viewBox="0 0 48 30" aria-hidden="true"><g id="lids"><path d="M2 15Q24 -9 46 15Q24 39 2 15Z"/><circle cx="24" cy="15" r="7.5"/></g></svg><span id="seen"></span></div><div id="boss" hidden><span id="bossName"></span><div class="bar"><b id="bossBar"></b></div></div></div>
   <canvas id="radar" width="400" height="400"></canvas>
   <div id="banner" class="big" role="status"></div>
   <div id="perks"></div>
-  <div id="life"><span class="big" id="hp"></span> <small id="maxHp"></small><div class="bar"><b id="hpBar"></b></div><div id="dashes">Dash <div class="bar"><b id="dash1"></b></div><div class="bar"><b id="dash2"></b></div></div></div>
+  <div id="life"><span class="big" id="hp"></span> <small id="maxHp"></small><div class="bar"><b id="hpBar"></b></div><div class="bar tin"><b id="vestBar"></b></div><div id="dashes">Dash <div class="bar"><b id="dash1"></b></div><div class="bar"><b id="dash2"></b></div></div></div>
   <div id="toast" class="big" role="status"></div>
   <div id="growth"><span class="badge" id="hudLevel"></span><div class="bar"><b class="xp" id="hudXp"></b></div></div>
-  <div id="ammo"><span class="big" id="mag"></span> <small id="magSize"></small><div class="bar"><b class="shells" id="magBar"></b></div></div>
+  <div id="ammo"><span id="coins"></span><span id="bag"><i>G</i> 💣 <b id="bombs"></b> <i>F</i> 🌽 <b id="cobs"></b></span><span id="gunName"></span><span class="big" id="mag"></span> <small id="magSize"></small><div class="bar"><b class="shells" id="magBar"></b></div></div>
 </div>
 <main id="menu" class="screen">
   <section id="intro">
     <h1>Coop<br>Strike</h1>
     <p>The flock went bad. Hold the yard, take a powerup after every wave, and come back stronger.</p>
-    <button class="go" id="start">Start fighting</button>
+    <button class="go" id="start" disabled>Waking the farm</button>
     <div id="rank"><span class="badge" id="level" aria-label="Level"></span><div><div class="bar"><b class="xp" id="xpBar"></b></div><small><span id="xpText"></span><span id="best"></span></small></div></div>
-    <div class="slot"><dl id="controls"><dt>WASD</dt><dd>Move</dd><dt>Left click</dt><dd>Fire</dd><dt>Space</dt><dd>Jump, hold to hop</dd><dt>Right click or Q</dt><dd>Dash</dd><dt>C</dt><dd>Crouch, or slide</dd><dt>R</dt><dd>Reload</dd></dl></div>
+    <div class="slot"><dl id="controls"><dt>WASD</dt><dd>Move</dd><dt>Left click</dt><dd>Fire</dd><dt>Space</dt><dd>Jump, hold to hop</dd><dt>Right click or Q</dt><dd>Dash</dd><dt>C</dt><dd>Crouch, or slide</dd><dt>R</dt><dd>Reload</dd><dt>1 to 4, wheel</dt><dd>Change gun</dd><dt>G and F</dt><dd>Throw bomb, corn</dd><dt>E</dt><dd>Pluck, or hold to open</dd></dl></div>
   </section>
   <section id="nests"><h2>Nest boxes</h2><p id="eggsLeft"></p><div id="boxes"></div></section>
 </main>
-<section id="pause" class="screen" hidden><h2>Paused</h2><p>The rotten ones are waiting.</p><button class="go" id="resume">Back to the yard</button><button class="plain" id="quit">End run and go home</button><div id="prefs"><label for="aim">Mouse speed</label><input type="range" id="aim" min="0.2" max="3" step="0.05"><label for="volume">Volume</label><input type="range" id="volume" min="0" max="1" step="0.05"></div><div class="slot"></div></section>
-<section id="upgrade" class="screen" hidden><h2>Wave cleared</h2><p>Pick one powerup. It lasts the whole run and stacks.</p><div id="cards"></div></section>
+<section id="pause" class="screen" hidden><h2>Paused</h2><p>The rotten ones are waiting.</p><button class="go" id="resume">Back to the yard</button><button class="plain" id="quit">End run and go home</button><div id="prefs"><label for="aim">Mouse speed</label><input type="range" id="aim" min="0.2" max="3" step="0.05"><label for="volume">Effects</label><input type="range" id="volume" min="0" max="1" step="0.05"><label for="music">Music</label><input type="range" id="music" min="0" max="1" step="0.05"></div><div class="slot"></div></section>
+<section id="upgrade" class="screen" hidden><h2>Wave cleared</h2><p id="pick"></p><div id="cards"></div>
+  <div id="store"><header><h3>Feed store</h3><span class="big" id="purse"></span></header><div id="shelf"></div></div>
+  <button class="go" id="next"></button></section>
+<section id="won" class="screen" hidden><h2>The yard is yours</h2><p id="wonText"></p><button class="go" id="onward">Keep fighting</button><button class="plain" id="retire">Go home</button></section>
 <section id="dead" class="screen" hidden><h2>You got plucked</h2><p id="result"></p><button class="go" id="again">Fight again</button><button class="plain" id="spend"></button></section>
 <script type="module" src="/src/main.js"></script>
 </body>
