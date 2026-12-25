@@ -226,8 +226,8 @@ export function buildWorld(scene, renderer, map) {
   const air = map.weather && weather(map.weather);
   if (air) group.add(air.points);
 
-  // Every real lamp is worked out for every pixel, so only the nearest lanterns get one.
-  const lamps = Array.from({ length: Math.min(Q.lamps, k.lights.length) }, () => new THREE.PointLight(0xffa850, 0, 24, 1.5));
+  // Every real lamp is worked out for every pixel, so only the nearest lanterns get one. Always the same number: another number means new shaders.
+  const lamps = Array.from({ length: Q.lamps }, () => new THREE.PointLight(0xffa850, 0, 24, 1.5));
   if (lamps.length) group.add(...lamps);
 
   // Light: the sky lights the scene, and one lamp in the sky is the sun by day and the moon by night.
@@ -288,7 +288,7 @@ export function buildWorld(scene, renderer, map) {
         away.visible = !close.visible && d < reach;
       }
       if (lamps.length < k.lights.length) k.lights.sort((a, b) => Math.hypot(a[0] - camera.position.x, a[2] - camera.position.z) - Math.hypot(b[0] - camera.position.x, b[2] - camera.position.z));
-      lamps.forEach((l, i) => l.position.set(...k.lights[i]));
+      lamps.forEach((l, i) => l.position.set(...(k.lights[i] ?? [0, -99, 0])));
     },
     dispose() {
       scene.remove(group);
