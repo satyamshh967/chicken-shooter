@@ -174,6 +174,7 @@ test('a wide body does not take a line that clips a corner', () => {
   const crate = [{ x: 0, z: 0, hx: 0.7, hz: 0.7, top: 1.4 }], b = { x: -5, y: 0, z: 0.9 };
   assert.ok(S.clearWalk({ ...b, r: 0.1 }, 10, 0, crate));
   assert.ok(!S.clearWalk({ ...b, r: 0.8 }, 10, 0, crate));
+  assert.ok(!S.clearWalk({ x: 0, y: 0, z: 0, r: 1.1 }, 10, 0, [{ x: 5, z: 0.1, hx: 0.15, hz: 0.15, top: 3 }]), 'a thin post in the middle');
 });
 
 test('every powerup works with every gun, and no gun is simply better', () => {

@@ -2,6 +2,7 @@
 import * as sim from './sim.js';
 import * as loot from './loot.js';
 import * as book from './book.js';
+import { MAPS, isOpen } from './maps/index.js';
 
 const $ = (id) => document.getElementById(id);
 export const money = (n) => Math.floor(n).toLocaleString('en');
@@ -19,12 +20,18 @@ export const tile = (p) => `${picture(p)}<i class="ribbon" style="--c:${loot.RIB
 export const title = (p) => `${loot.nameOf(p)}, ${loot.RIBBONS[p.ribbon].name}`;
 const lines = (p) => `<ul>${p.lines.map((l) => `<li>${loot.showLine(p, l)}</li>`).join('')}${p.trick ? `<li><b>${loot.TRICKS[p.trick].text}</b></li>` : ''}</ul>`;
 
-export function makeHome({ read, change, portraits, sfx, cheer }) {
+export function makeHome({ read, change, portraits, sfx, cheer, travel }) {
   let open = 'quests', chosen = null, news = 0, sure = false;
   const signs = [...document.querySelectorAll('#post button')];
   for (const s of signs) s.onclick = () => { sfx.pick(); show(s.value); };
   // Any press inside a panel: every button there says what it does in data-do.
   const deeds = {
+    travel(id) {
+      if (!isOpen(MAPS.find((m) => m.id === id), read())) return sfx.empty();
+      change((s) => { s.map = id; });
+      sfx.swap();
+      travel();
+    },
     pick: (i) => { chosen = +i; },
     wear: () => { change((s) => loot.put(s.items, chosen)); sfx.swap(); },
     keep: () => change((s) => { const p = s.items[chosen]; if (p.kept) delete p.kept; else p.kept = true; }),
@@ -70,6 +77,13 @@ export function makeHome({ read, change, portraits, sfx, cheer }) {
   });
 
   const views = {
+    maps(save) {
+      $('places').innerHTML = MAPS.map((m) => {
+        const open = isOpen(m, save), best = save.waves[m.id];
+        return `<button class="place" data-do="travel" data-id="${m.id}" aria-pressed="${save.map === m.id}" aria-disabled="${!open}"><img src="maps/${m.id}.webp" alt=""><h3>${m.name}</h3><p>${m.text}</p>
+          <span class="tag">${!open ? (m.wins ? 'Beat Rotgut to open it' : `Reach wave ${m.best} to open it`) : best ? `Best wave: ${best}` : 'Not cleared a wave here yet'}</span></button>`;
+      }).join('');
+    },
     quests(save) {
       $('notes').innerHTML = save.quests.map((state, i) => {
         const q = book.questOf(state);
@@ -128,7 +142,7 @@ export function makeHome({ read, change, portraits, sfx, cheer }) {
     settings() {},
   };
   function draw() {
-    const save = read(), badge = { nests: sim.eggsLeft(save), warehouse: news };
+    const save = read(), badge = { maps: MAPS.filter((m) => m !== MAPS[0] && isOpen(m, save) && !save.waves[m.id]).length, nests: sim.eggsLeft(save), warehouse: news };
     $('wallet').textContent = `${money(save.coins)} coins`;
     for (const s of signs) {
       s.toggleAttribute('aria-current', s.value === open);

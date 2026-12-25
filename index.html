@@ -96,6 +96,9 @@
   #quests { width: 320px; } #settings { width: 420px; } #settings dl { grid-template-columns: auto 1fr; }
   .tag { padding: 4px 12px; white-space: nowrap; font-size: 13px; color: var(--ink); background: #f0deb2; border-radius: 3px 3px 9px 9px; box-shadow: 0 2px 5px #0009; }
   /* A quest is a paper note, pinned to the wall. */
+  #news { list-style: none; margin: 0; padding: 0; text-align: center; font-weight: 700; color: var(--yolk); }
+  #places { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 12px; } .place { position: relative; display: flex; flex-direction: column; padding: 0 0 46px; text-align: left; background: #2a160c; box-shadow: 0 0 0 2px #7a4a28; } .place img { width: 100%; aspect-ratio: 2; object-fit: cover; } .place h3 { padding: 9px 13px 2px; } .place p { padding: 0 13px; font-size: 14px; line-height: 1.35; } .place .tag { position: absolute; left: 13px; bottom: 11px; }
+  .place[aria-pressed=true] { box-shadow: 0 0 0 4px var(--yolk); } .place:hover { background: #45260f; } .place[aria-disabled=true] { cursor: default; background: #2a160c; } .place[aria-disabled=true] img { filter: grayscale(1) brightness(.45); }
   #notes { display: grid; gap: 14px; } .note { position: relative; padding: 18px 16px 11px; color: var(--ink); background: #f3e3bb; box-shadow: 0 7px 14px #0008; } .note:nth-child(2) { rotate: .7deg; } .note:nth-child(3) { rotate: -.6deg; }
   .note::before { content: ""; position: absolute; left: 50%; top: 6px; width: 11px; height: 11px; margin-left: -5px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ff9a86, var(--red) 60%); box-shadow: 0 2px 2px #0007; }
   .note h3 { font: 700 17px/1.25 "Trebuchet MS", "Segoe UI", sans-serif; } .note .bar { height: 10px; margin: 9px 0 5px; border: 0; background: #0002; } .note p { font-size: 14px; } .note .tag { position: absolute; right: 14px; bottom: 34px; background: var(--yolk); border-radius: 3px; }
@@ -186,7 +189,7 @@
   .good[aria-disabled=true] { cursor: default; } .good[aria-disabled=true] img, .good[aria-disabled=true] p { opacity: .5; }
   .go:disabled { opacity: .4; cursor: default; }
   .good img { mix-blend-mode: lighten; }
-  @media (max-height: 800px) { #upgrade h2 { font-size: 30px; } #upgrade > p { margin: 4px 0 10px; } #store { margin: 14px 0 12px; padding-block: 8px 12px; } #store header { margin-bottom: 6px; } }
+  @media (max-height: 800px) { #upgrade h2 { font-size: 30px; } #upgrade > p { margin: 4px 0 10px; } #store { margin: 14px 0 12px; padding-block: 8px 12px; } #store header { margin-bottom: 6px; } #upgrade .good img { aspect-ratio: 2.3; object-fit: contain; } #upgrade .good { padding-bottom: 34px; } #reroll { margin-top: 6px; } #upgrade .go { padding-block: 9px 10px; font-size: 21px; } }
   @media (max-height: 960px) { .sack { min-height: 236px; padding: 28px 18px 12px; } .sack .icon { font-size: 40px; } .sack p { margin: 4px 0 8px; } .sack h3 { margin: 2px 0 4px; font-size: 20px; } .go { padding-block: 15px 16px; } #upgrade { padding-block: 14px; } }
   .sack kbd { position: absolute; left: 12px; top: 28px; font: 18px "Bowlby One", Impact, sans-serif; opacity: .55; }
 </style>
@@ -219,9 +222,10 @@
     <h1>Coop<br>Strike</h1>
     <p id="tip">WASD to move, left click to fire, Q to dash. Creep up behind a chicken and press E. All keys are under Settings.</p>
     <button class="go" id="start" disabled>Waking the farm</button>
-    <nav id="post" aria-label="The farm"><button value="quests">Quests<i></i></button><button value="warehouse">Warehouse<i></i></button><button value="nests">Nest boxes<i></i></button><button value="records">Records<i></i></button><button value="settings">Settings<i></i></button></nav>
+    <nav id="post" aria-label="The farm"><button value="maps">Maps<i></i></button><button value="quests">Quests<i></i></button><button value="warehouse">Warehouse<i></i></button><button value="nests">Nest boxes<i></i></button><button value="records">Records<i></i></button><button value="settings">Settings<i></i></button></nav>
   </section>
   <div id="panel">
+    <section id="maps" hidden><h2>Maps</h2><div id="places"></div></section>
     <section id="quests"><h2>Quests</h2><div id="notes"></div><p id="promise"></p></section>
     <section id="warehouse" hidden><h2>Warehouse</h2><div id="guns" class="row" role="group" aria-label="The gun you start with"></div><div id="worn" class="row" role="group" aria-label="What you wear"></div><div id="ticket"></div><p id="stock"></p><div id="racks" class="row" role="group" aria-label="Stored gear"></div><details><summary>How likely is good gear?</summary><table id="odds"></table></details></section>
     <section id="nests" hidden><h2>Nest boxes</h2><p id="eggsLeft"></p><div id="boxes"></div></section>
@@ -230,7 +234,7 @@
   </div>
 </main>
 <section id="pause" class="screen" hidden><h2>Paused</h2><p>The rotten ones are waiting.</p><button class="go" id="resume">Back to the yard</button><button class="plain" id="quit">End run and go home</button><div class="slot"></div></section>
-<section id="upgrade" class="screen" hidden><h2>Wave cleared</h2><p id="pick"></p><div id="cards"></div><button class="plain" id="reroll"></button>
+<section id="upgrade" class="screen" hidden><h2>Wave cleared</h2><ul id="news"></ul><p id="pick"></p><div id="cards"></div><button class="plain" id="reroll"></button>
   <div id="store"><header><h3>Feed store</h3><span class="big" id="purse"></span></header><div id="shelf"></div></div>
   <button class="go" id="next"></button></section>
 <section id="won" class="screen" hidden><h2>The yard is yours</h2><p id="wonText"></p><button class="go" id="onward">Keep fighting</button><button class="plain" id="retire">Go home</button></section>

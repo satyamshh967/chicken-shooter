@@ -13,7 +13,7 @@ import { makeFlock } from './flock.js';
 import { makeProp } from './props.js';
 import { makeChick, makeCrow } from './critters.js';
 import { buildWorld } from './world.js';
-import { MAPS } from './maps/index.js';
+import { MAPS, isOpen } from './maps/index.js';
 import { Q, level, below } from './quality.js';
 import { makeFx } from './fx.js';
 import { sfx, unlock, setVolume, setMusic, score } from './audio.js';
@@ -60,7 +60,6 @@ function loadMap(map) {
   reach = sim.flowField(grid, map.start.x, map.start.z); // everywhere a chicken can walk to
   env = { night: 0, boxes: world.boxes, corn: world.corn, reach, rumor: { x: 0, z: 0 }, keen: 1 }; // rumor: where the flock last noticed you
 }
-loadMap(MAPS[0]);
 function pathTo(at) {
   const key = sim.cellAt(at.x, at.z);
   if (!paths.has(key)) {
@@ -114,6 +113,15 @@ function change(edit) {
   try { localStorage.coopSave = JSON.stringify(save); } catch { /* storage blocked */ }
 }
 change((s) => { try { s.best = Math.max(s.best, +localStorage.coopBest || 0); } catch { /* storage blocked */ } }); // records from before levels existed
+const chosen = () => MAPS.find((m) => m.id === save.map);
+loadMap(chosen());
+// News waits on the next card, where there is time to read it.
+function tell(text) { $('news').appendChild(document.createElement('li')).textContent = text; }
+function advance(edit) {
+  const shut = MAPS.filter((m) => !isOpen(m, save));
+  change(edit);
+  for (const m of shut) if (isOpen(m, save)) tell(`New map: ${m.name}. Pick it at home`);
+}
 addEventListener('storage', (e) => { if (e.key === 'coopSave' && mode === 'menu') { change(() => {}); drawHome(); } });
 
 const P = { r: 0.45, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, slide: 0, dash: 0, eye: EYE, crouched: false };
@@ -136,6 +144,7 @@ function setMode(next) {
   $('hud').hidden = mode !== 'play';
   models[held].root.visible = mode === 'play';
   stage.visible = mode === 'menu';
+  if (['upgrade', 'won', 'dead'].includes(mode)) $(mode).querySelector('h2').after($('news'));
   $(mode)?.querySelector('.slot')?.append($('setup')); // one set of settings and controls, shown on both the home and pause screens
   opened = performance.now();
   if (mode !== 'play') firing = aiming = false;
@@ -167,7 +176,7 @@ function goHome() {
 function keepBook() {
   let done;
   change((s) => { done = book.bank(s, tally, banked); });
-  for (const q of done) { toast(`Quest done: ${q.text}. +${book.REWARD[q.hard]} coins at home`, 4500); sfx.level(); }
+  for (const q of done) { tell(`Quest done: ${q.text}. ${book.REWARD[q.hard]} coins are waiting at home`); sfx.level(); }
 }
 // What is in your pocket when the run is over goes home with you.
 function endRun() {
@@ -217,6 +226,7 @@ function restock() {
 }
 function nextWave() {
   wave++;
+  $('news').textContent = '';
   queue = sim.waveEnemies(wave).map((type) => ({ type, order: sim.ENEMIES[type].king ? -1 : Math.random() })).sort((a, b) => a.order - b.order).map((q) => q.type);
   spawnIn = 1.6; clearIn = null; quiet = 0; unhurt = true; unseen = 0;
   findRate = wave % 5 ? 0.35 / queue.length : 0;
@@ -321,7 +331,7 @@ let next = 'quests'; // the part of the farm that has something for you after a 
 // Rotgut is down. The run may go on for as long as you last.
 function win() {
   gainXp(1000);
-  change((s) => s.wins++);
+  advance((s) => s.wins++);
   $('wonText').textContent = `Rotgut is down after ${wave} waves and ${plural(kills, 'rotten chicken')}. You earned ${runXp} XP. More of them are coming over the hill, if you want to see how long you last.`;
   setMode('won');
   document.exitPointerLock();
@@ -464,6 +474,7 @@ function drawLevel() {
   show('xpText', `${into} of ${need} XP`);
 }
 function drawHome() {
+  if (world.map !== chosen()) loadMap(chosen());
   drawLevel();
   show('best', save.best ? `Best wave: ${save.best}` : 'No runs yet');
   $('tip').hidden = save.best > 0;
@@ -1464,7 +1475,7 @@ function step(dt) {
   if (mode !== 'play') return;
   if (!queue.length && enemies.every((e) => e.dead) && taskDone()) {
     if (clearIn === null) {
-      clearIn = 1.7; change((s) => (s.best = Math.max(s.best, wave)));
+      clearIn = 1.7; advance((s) => { const at = world.map.id; s.best = Math.max(s.best, wave); s.waves[at] = Math.max(s.waves[at], wave); });
       top('wave', wave); if (unhurt && wave > 3) count('clean'); if (guns.length === 1) top('plain', wave);
       keepBook();
       rots = []; P.hp = Math.min(stats.maxHp, P.hp + 25); sfx.clear(); banner('Wave cleared'); }
@@ -1544,7 +1555,7 @@ function takePictures(ids, done) {
   }
   resize();
 }
-const home = makeHome({ read: () => save, change, portraits, sfx, cheer: () => { cheer = 0.8; } });
+const home = makeHome({ read: () => save, change, portraits, sfx, travel: drawHome, cheer: () => { cheer = 0.8; } });
 goHome();
 $('start').textContent = 'Play';
 $('start').disabled = false;

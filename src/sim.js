@@ -280,10 +280,14 @@ export function steer(dist, x, z) {
   const dx = cx + bx + 0.5 - ARENA - x, dz = cz + bz + 0.5 - ARENA - z, l = Math.hypot(dx, dz) || 1;
   return { x: dx / l, z: dz / l };
 }
-// Can a body as wide as `b` walk straight there? Checks both of its sides, so it cannot snag on a corner.
+// Can a body as wide as `b` walk straight there? A line past boxes grown by its width, so not even a thin post slips through.
 export function clearWalk(b, dx, dz, boxes) {
-  const far = Math.hypot(dx, dz) || 1e-6, d = { x: dx / far, y: 0, z: dz / far };
-  return [-0.95, 0.95].every((s) => !hitWorld({ x: b.x - d.z * b.r * s, y: b.y + 0.4, z: b.z + d.x * b.r * s }, d, far, boxes));
+  const r = b.r * 0.95, x = dx || 1e-9, z = dz || 1e-9;
+  return !boxes.some((q) => {
+    if (q.top <= b.y + STEP) return false;
+    const tx = (q.x - b.x) / x, tz = (q.z - b.z) / z, wx = (q.hx + r) / Math.abs(x), wz = (q.hz + r) / Math.abs(z);
+    return Math.max(0, tx - wx, tz - wz) < Math.min(1, tx + wx, tz + wz); // beside it both ways at once
+  });
 }
 
 // ---------- Kings and crows ----------
